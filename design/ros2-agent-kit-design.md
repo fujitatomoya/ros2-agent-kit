@@ -729,7 +729,9 @@ A skill that falls behind mainline for one release cycle is removed.
 ### 11.2 Keeping pace with mainline
 
 1. `policy/sources.json` lists every upstream document a rule depends on, with a content hash and a last-verified date.
-   For a GitHub repository the hash is the tree SHA of the default branch; for a web page it is a hash of the visible text with markup and whitespace removed.
+   For a GitHub repository the hash is the tree SHA of the default branch; for a file in a GitHub repository it is the blob SHA on the named branch; for a web page it is a hash of the visible text with markup and whitespace removed.
+   An entry may name a `watch_url` that is fetched instead of the canonical URL.
+   The docs.ros.org pages are watched through their reStructuredText sources in `ros2/ros2_documentation`, because the text of a rendered page includes the site navigation and the version list, which change without the article changing.
 2. The scheduled `source-watch` workflow runs `tools/watch_sources.py` weekly and opens or updates a `source-watch` issue when a hash differs or a fetch fails.
 3. The target is to reflect a policy change within 14 days.
 4. CI runs the gate tests and the application skill checks against Docker images of every active distribution in REP-2000, plus Rolling.
@@ -867,6 +869,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-09 | Binary compatibility is read from the repository's ABI check (`ros2-abi-action`) with `tools/abi_status.py` wherever the check exists; the model estimates only where it does not, and labels the estimate. The reader detects the check from the workflow files on the base branch instead of a list of repositories, and lives in `tools/` because it uses the GitHub API. |
 | 2026-12-09 | Developer workflow skills with general names, `code-review`, `code-tour`, `issue-review`, `build-fix`, and `create-pr`, are in scope because users and developers expect them; non-goal 4 is narrowed to skills without ROS 2 content. `code-review` and `issue-review` are read-only and never post, and `create-pr` serves repositories outside `osra-ros2` and hands over to `pr-prepare` inside it. |
 | 2026-12-09 | `ci-trigger` proposes `ros-ci-for-pr -c` whenever it starts a build, and one confirmation covers the launch and the badge comment, replacing "badges only when asked"; a maintainer should not have to paste the badges by hand. G3 gets no exception: a comment posted afterwards through `gh` still follows `agent_discussion`. |
+| 2026-12-09 | The source watch follows a docs.ros.org page through its reStructuredText source in `ros2/ros2_documentation`, by blob SHA, because the text hash of a rendered page also changes with the site navigation and the version list, which raised a false alert when Kilted reached end of life. |
 
 ### 16.2 Open
 

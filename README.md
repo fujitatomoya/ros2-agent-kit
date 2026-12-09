@@ -193,6 +193,7 @@ The entry stays in the file, so that G8 can name the distribution; `python3 gate
 
 `policy/sources.json` lists every upstream document a rule depends on, with a content hash and a last-verified date.
 A weekly workflow re-fetches them and opens an issue when one changed, so a policy change is reflected within 14 days.
+A page that a documentation site renders from a repository, such as the docs.ros.org pages, is watched through its source file (`watch_url`), because the rendered page also changes when the site navigation or the version list changes.
 After re-verifying, `python3 tools/watch_sources.py --update` stores the new hashes.
 
 ## Development
