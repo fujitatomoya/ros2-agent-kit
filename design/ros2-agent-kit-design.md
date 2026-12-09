@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Draft v1.0, M0 to M4 implemented |
+| Status | Draft v1.0, M0 to M5 implemented |
 | Date | 2026-11-23 |
 | Owner | Tomoya Fujita |
 | Repository | <https://github.com/fujitatomoya/ros2-agent-kit> |
@@ -82,7 +82,8 @@ The kit therefore includes maintainer workflows as a third job, built on the sam
 2. Covering Nav2, MoveIt 2, ros2_control, or Autoware in the first version.
    Those belong to their own maintainers, see section 11.3.
 3. Submitting pull requests or issues without the human's confirmation, and writing or posting review replies on the human's behalf.
-4. Duplicating general skills such as TDD or generic code review.
+4. Duplicating general skills that have no ROS 2 content, such as a TDD method or a language-level code review.
+   The developer workflow skills of section 7.1 carry a general name and exist only where ROS 2 or the policy profile changes the procedure.
 5. Replacing human review or the DCO attestation.
 6. Forking or replacing upstream maintainer tools such as `ros-ci-for-pr`; improvements go upstream.
 7. Storing or managing credentials; tokens and ci.ros2.org access stay in the user's environment.
@@ -127,6 +128,7 @@ They read its `--help` at run time instead of hardcoding flags, and improvements
 | Persona | Typical task | What the kit does |
 | --- | --- | --- |
 | Application developer | Create a package, node, launch file, tests | Scaffolds to ROS conventions, runs linters and tests |
+| Developer on any ROS 2 project | Learn a codebase, fix a broken build, review a change, look into an issue, open a pull request | Developer workflow skills that follow the active profile and stay read-only where the words belong to the human |
 | First-time contributor | Fix a bug in `rclcpp` | Preflight on the issue, style, sign-off, PR packet |
 | Regular contributor | Feature plus backport | Rolling-first flow, ABI checks, backport title format, a ready-to-run CI command to hand to a maintainer |
 | Maintainer | Triage, review, CI | Read-only assistance for triage; CI jobs on ci.ros2.org with detected packages and confirmation; the maintainer writes all replies |
@@ -340,6 +342,21 @@ Application skills instruct the agent to check the installed distribution before
 This means reading `$ROS_DISTRO`, installed headers, and `ros2` command output.
 Each application skill opens with the command that performs that check, and marks the APIs that differ across active distributions, such as the executor set, the discovery environment variables, and the deprecation of `ament_target_dependencies`.
 
+**Developer workflow**
+
+| Skill | What it does | Milestone |
+| --- | --- | --- |
+| `code-review` | Read-only correctness review of a diff, a branch, or a PR: lifetime, threading, QoS, parameters, `rcl` errors, time, API and ABI, tests; findings with file, line, and a failure scenario | M5 |
+| `code-tour` | Read-only tour of a package, repository, or workspace: packages in dependency order, the ROS interface of each node, one path traced end to end, the layers of the core stack | M5 |
+| `issue-review` | Read-only analysis of one issue: facts, supported distribution, duplicates and merged fixes, a reproduction recorded as evidence, the code involved, a verdict | M5 |
+| `build-fix` | Find the first real error of a failing `colcon build`, classify it by stage, apply the smallest fix, and rebuild the package and its dependents as evidence | M5 |
+| `create-pr` | Pull request for a repository outside the `osra-ros2` profile: branch and evidence checks, the repository's template in a local file, push and create after confirmation; hands over to `pr-prepare` under `osra-ros2` | M5 |
+
+These are the everyday tasks that every developer asks an agent for, and a general kit answers them without the ROS 2 rules.
+Each one holds only the ROS 2 part of the task and points to the code-rule and application skills for the detail, so no rule is written twice.
+They keep the authorship boundary of section 8.1: `code-review` and `issue-review` produce findings for the human and never post, and `create-pr` drafts a description only where the profile sets `pr_description` to `any`.
+They differ from their neighbors by scope: `maintainer-triage` gives a table across a backlog and a process checklist, `issue-report` files a new issue, `lint-and-test` says how to build and test, and `pr-prepare` serves the mainline.
+
 ### 7.2 Gates
 
 | ID | Trigger | Check | Default |
@@ -404,6 +421,7 @@ Both are Markdown files with `name`, `description`, and `tools` front matter, li
 | Issue body | Insert verbatim command output | Write the description, reproduction, or expected and actual behavior |
 | Submitting a pull request or an issue | Run the command after the human confirms it | Submit without confirmation |
 | Replies on GitHub, Discourse, Zulip | Help the human understand the comment | Draft or post the reply, even with confirmation |
+| Review findings and issue analysis | Report them to the human with file, line, and evidence | Post them as a review or a comment, or write the comment text |
 | CI jobs on ci.ros2.org | Detect packages, compose the command, run it after confirmation | Launch without confirmation, or post badge comments unless asked |
 
 ### 8.2 PR packet
@@ -784,6 +802,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | M2 | Code-rule skills, evidence ledger with G2, review and backport skills, evaluation harness | Lint and test evidence enforced before push |
 | M3 | Application development skills, distribution matrix in CI | A new package built and tested on every active distribution |
 | M4 | Maintainer skills: `maintainer-triage`, `ci-status`, `buildfarm-triage`, `rosdistro-release`, `contribution-report`; review whether to open the project to other owners | Decision recorded in this document |
+| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr` | A trigger evaluation for each skill |
 | Later | Propose donation to the ROS 2 mainline | Accepted by the PMC |
 
 ## 15. Risks
@@ -839,6 +858,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-09 | Kilted Kaiju reached end of life on 2026-11-30; the active set is Humble, Jazzy, Lyrical, and Rolling. `policy/distributions.json` keeps every distribution with its `eol` date, and the CI matrix, the `backport` skill, and the gate compute the active set from the date, so an end of life needs no change to the file. |
 | 2026-12-09 | G8 stops work that targets an end-of-life distribution, at the creation of the branch and again at the pull request, because a hook is deterministic and costs no model tokens, and a skill instruction can be skipped. It blocks under `osra-ros2` and asks for confirmation under `app` and `generic-dco`, where a team may still maintain such a branch. |
 | 2026-12-09 | Binary compatibility is read from the repository's ABI check (`ros2-abi-action`) with `tools/abi_status.py` wherever the check exists; the model estimates only where it does not, and labels the estimate. The reader detects the check from the workflow files on the base branch instead of a list of repositories, and lives in `tools/` because it uses the GitHub API. |
+| 2026-12-09 | Developer workflow skills with general names, `code-review`, `code-tour`, `issue-review`, `build-fix`, and `create-pr`, are in scope because users and developers expect them; non-goal 4 is narrowed to skills without ROS 2 content. `code-review` and `issue-review` are read-only and never post, and `create-pr` serves repositories outside `osra-ros2` and hands over to `pr-prepare` inside it. |
 
 ### 16.2 Open
 

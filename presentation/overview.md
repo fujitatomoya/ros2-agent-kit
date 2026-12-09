@@ -126,9 +126,9 @@ The gate fails open: if the kit itself breaks, the command is allowed and a note
 
 ---
 
-## 24 skills in four groups
+## 29 skills in five groups
 
-![Skills grouped as contribution, code rules, application development, maintainer w:1100](images/skills-map.svg)
+![Skills grouped as contribution, code rules, application development, developer workflow, maintainer w:1100](images/skills-map.svg)
 
 ---
 
