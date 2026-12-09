@@ -1,5 +1,6 @@
 ---
 marp: true
+lang: en
 theme: default
 paginate: true
 size: 16:9
@@ -32,8 +33,9 @@ style: |
 
 <!--
 These slides use the Marp format.
-Open them with the "Marp for VS Code" extension.
-Render the HTML and the PDF with: tools/build_presentation.sh
+Open them with the "Marp for VS Code" extension, or render them from the repository root with Marp CLI:
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md -o presentation/overview.html
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md --pdf --allow-local-files -o presentation/overview.pdf
 -->
 
 ---

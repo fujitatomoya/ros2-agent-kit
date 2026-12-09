@@ -37,8 +37,7 @@ During a session the gates answer with messages like these:
 
 The session is shown for the `osra-ros2` profile in Claude Code; Codex and Gemini CLI block step 4 and give you the command to run.
 
-The overview deck tells the whole story in 20 slides: read it as a [PDF](presentation/overview.pdf), or open [presentation/overview.html](presentation/overview.html) from a clone in a browser to present it.
-Its source is [presentation/overview.md](presentation/overview.md), in the Marp format.
+The overview deck tells the whole story in 20 slides: [open the rendered slides](https://raw.githack.com/fujitatomoya/ros2-agent-kit/main/presentation/overview.html) in a browser.
 
 ## Why this exists
 
@@ -230,15 +229,15 @@ cd gate && python3 -m unittest discover -s tests -t . -v
 cd tools && python3 -m unittest discover -s tests -t . -v
 ```
 
-After a change to `presentation/overview.md` or its images, render the deck again and commit the results:
+After a change to `presentation/overview.md` or its images, render the deck again with [Marp CLI](https://github.com/marp-team/marp-cli) from the repository root, and commit the results:
 
 ```bash
-tools/build_presentation.sh
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md -o presentation/overview.html
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md --pdf --allow-local-files -o presentation/overview.pdf
 ```
 
-It writes `presentation/overview.html` and `presentation/overview.pdf`, using Marp CLI through `npx`, or through `docker` when Node.js is not installed.
-Through `npx` the PDF needs a local Chrome, Edge, or Firefox; the container image brings its own browser.
-The README shows the diagrams in `presentation/images/` directly, so they need no rendering.
+Without Node.js, the `marpteam/marp-cli:v4.5.1` container image takes the same arguments after `docker run --rm --init -v "$PWD:/home/marp/app" -e MARP_USER="$(id -u):$(id -g)" marpteam/marp-cli:v4.5.1`.
+The README links to the HTML through raw.githack.com, which serves the file on `main` as a web page, and `presentation/overview.pdf` is kept for reference.
 
 The repository applies its own rules: DCO sign-off on every commit, the ROS PR template with the generative-AI field, Apache-2.0 headers, and `ros2-gate check-range` in CI.
 See [CONTRIBUTING.md](CONTRIBUTING.md).
