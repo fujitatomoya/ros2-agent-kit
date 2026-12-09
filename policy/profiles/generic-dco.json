@@ -30,7 +30,8 @@
     },
     "branching": {
       "target": null,
-      "backport_title": null
+      "backport_title": null,
+      "eol_target": "confirm"
     },
     "verification": {
       "build": "required",

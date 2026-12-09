@@ -21,10 +21,14 @@ jobs:
       - id: read
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import datetime
           import json
+          # A distribution is active until its eol date has passed; the file keeps the
+          # ones past it for gate G8, and they leave the matrix here.
+          today = datetime.date.today().isoformat()
           data = json.load(open('policy/distributions.json'))
           include = [{'distro': d['name'], 'experimental': not d.get('image_verified', False)}
-                     for d in data['distributions']]
+                     for d in data['distributions'] if not d.get('eol') or d['eol'] >= today]
           print('matrix=' + json.dumps({'include': include}))
           PY
 

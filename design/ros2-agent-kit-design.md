@@ -178,6 +178,8 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `evidence` | Print the evidence that matches the current tree |
 | `check-claims` | Find verification claims in a message that have no matching evidence (G7) |
 | `lint-file` | Fast, advisory style check on edited files (G6) |
+| `check-target` | Say whether a branch belongs to a distribution that is past its end of life (G8) |
+| `distributions` | List the distributions of `policy/distributions.json` as active or end of life |
 | `guard` | Decide whether a shell command is allowed, blocked, or needs the human's confirmation under the active profile |
 | `doctor` | Report the prerequisites of the kit in this environment: identity, profile, templates, tools, token |
 | `install-hooks` | Write `commit-msg` and `pre-push` git hooks that call the gate, for contributors without pre-commit |
@@ -215,7 +217,11 @@ Profiles are JSON, not YAML, because the gate engine is standard-library Python 
       "agent_discussion": "deny"
     },
     "hooks": {"allow_bypass": false},
-    "branching": {"target": "rolling", "backport_title": "[{Distro}] {original title}"},
+    "branching": {
+      "target": "rolling",
+      "backport_title": "[{Distro}] {original title}",
+      "eol_target": "deny"
+    },
     "verification": {"build": "required", "tests": "required", "lint": "ament_lint_common"}
   }
 }
@@ -224,9 +230,13 @@ Profiles are JSON, not YAML, because the gate engine is standard-library Python 
 `agent_submission` and `agent_discussion` each take `allow`, `confirm`, or `deny`.
 A submission creates or changes a pull request or an issue, a discussion is a comment or a review, and `confirm` means the human approves the exact command first.
 A profile written before this split, with the single `agent_may_post` flag, is read as `allow` or `deny` for both, and an unknown value is read as `deny`.
+`branching.eol_target` takes the same three values for a branch or a pull request that targets a distribution past its end of life, see G8 in section 7.2.
+A profile without that rule is read as `allow`, and an unknown value as `deny`.
 
 Sources are referenced by id and described once in `policy/sources.json`, which carries the URL, the last-verified date, and the content hash for the watch job of section 11.2.
 The list of agent identities that may never author or sign off a commit lives in `policy/agent-identities.json`, shared by all profiles.
+The ROS 2 distributions and their end-of-life dates live in `policy/distributions.json`, shared by all profiles as well.
+A distribution is active until its `eol` date has passed, and an entry past it stays in the file, because G8 needs the name.
 
 Initial profiles:
 
@@ -337,12 +347,22 @@ Each application skill opens with the command that performs that check, and mark
 | G2 | `git push` | `check-range` passes; evidence exists for the current tree | Block |
 | G3 | `gh pr create`, `gh issue create`, any `gh` comment, review, edit, close, or merge command, and any mutating `gh api` call | A submission, meaning a command that creates or changes a pull request or an issue, runs only after the human confirms it; a comment or a review is not allowed for the agent | Confirm for a submission, block for a comment or a review |
 | G4 | `PR_BODY.md` or `ISSUE_BODY.md` written | Template sections present; description and disclosure filled; no placeholder left; `Fixes #` present when an issue exists | Block |
-| G5 | Session start | Print the active profile and distribution in a few lines | Inform |
+| G5 | Session start | Print the active profile and distribution in a few lines, with a warning when `ROS_DISTRO` is past its end of life | Inform |
 | G6 | Source file edited | The ament linter for the file type when installed, else 100 columns, tabs, one sentence per line | Advise |
 | G7 | End of turn | Verification claims in the final message without matching evidence | Advise |
+| G8 | `git switch -c`, `git checkout -b`, `git worktree add -b`, or `git branch` creating a branch, and `gh pr create` or `gh pr edit` with a base | The start point or the base is the branch of a distribution whose `eol` date in `policy/distributions.json` has passed | Block under `osra-ros2`, confirm under `app` and `generic-dco` |
 
 G2 skips the range check when no base branch can be determined and allows `--dry-run` and branch deletions.
 G6 and G7 return `additionalContext` to the agent and never block; G7 stays quiet when the harness reports that a stop hook is already active, to avoid loops.
+
+G8 exists to save the work.
+A pull request against an end-of-life distribution is closed upstream, so the gate stops at the first command that shows the target, which is the creation of the branch, and again at the pull request for a branch that was created another way.
+It is a gate and not only a skill instruction, because a hook sees every command, costs no model tokens, and cannot be skipped.
+It reads the branch name only: `kilted`, `<remote>/kilted`, and the full ref forms count, a topic branch such as `backport/kilted/fix` does not, and a new branch without a start point is judged by the current branch.
+Checking out or comparing an end-of-life branch stays allowed, because reading it is how a change in behavior is traced.
+The decision depends on the date alone, so a distribution leaves the active set on the day after its `eol` date without a change to the kit.
+`check-target` answers the same question on demand, for a skill that learns the target from the prompt before any git command runs.
+Under `app` and `generic-dco` the gate asks for confirmation instead of blocking, with the fallback of G3 where no prompt can be shown, because a team may still maintain such a branch in its own repository.
 
 G3 asks for confirmation through the harness's own permission prompt, so the human sees the exact command and the reason before it runs.
 By confirming, the human states that they wrote the description, understand every change, and verified it.
@@ -641,7 +661,9 @@ A skill that falls behind mainline for one release cycle is removed.
 4. CI runs the gate tests and the application skill checks against Docker images of every active distribution in REP-2000, plus Rolling.
    The matrix is generated from `policy/distributions.json`; the application check is `evals/app_smoke.sh`, which creates packages the way the `workspace-and-packages` skill says, builds them, and runs `colcon test` with the linters inside `ros:<distro>-ros-base`.
    A distribution whose image is not yet verified runs as experimental and cannot fail the workflow.
-   A distribution that reaches end of life is removed from `policy/distributions.json`, which takes it out of the matrix and out of the `backport` targets, and from the skill descriptions that name it as a target.
+   A distribution is in the matrix until its `eol` date has passed; the workflow compares the date, so the day itself needs no change to the kit.
+   The entry stays in `policy/distributions.json`, because G8 needs the name to stop work that targets it.
+   Skill descriptions that name the distribution as a target are updated by hand.
    Notes inside skills on what changed in that distribution stay, because they explain the behavior of the distributions after it.
 5. Releases follow ROS distribution releases, with patch releases for policy changes.
 
@@ -763,7 +785,8 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-11-28 | G3 is a confirmation gate for submissions: under `osra-ros2` the agent may create or change a pull request or an issue once the human confirms the exact command, and comments and reviews stay blocked. The OSRF policy forbids an agent writing the description and taking part in a discussion, and it does not say who runs the submit command. |
 | 2026-11-28 | Confirmation uses the harness's own permission prompt where a hook can request one, which is Claude Code only. Elsewhere G3 blocks and the human runs the command, because Codex accepts `ask` and then runs the command, and Gemini CLI does not document it. |
 | 2026-11-28 | The single `agent_may_post` flag is replaced by `agent_submission` and `agent_discussion`, each `allow`, `confirm`, or `deny`; the old flag is still read, and an unknown value means `deny`. |
-| 2026-12-09 | Kilted Kaiju reached end of life on 2026-11-30 and is removed from `policy/distributions.json`, so it leaves the CI matrix and the `backport` targets; the active set is Humble, Jazzy, Lyrical, and Rolling. An end-of-life distribution is removed from the file, not kept with a flag, so the file stays the list of active distributions. |
+| 2026-12-09 | Kilted Kaiju reached end of life on 2026-11-30; the active set is Humble, Jazzy, Lyrical, and Rolling. `policy/distributions.json` keeps every distribution with its `eol` date, and the CI matrix, the `backport` skill, and the gate compute the active set from the date, so an end of life needs no change to the file. |
+| 2026-12-09 | G8 stops work that targets an end-of-life distribution, at the creation of the branch and again at the pull request, because a hook is deterministic and costs no model tokens, and a skill instruction can be skipped. It blocks under `osra-ros2` and asks for confirmation under `app` and `generic-dco`, where a team may still maintain such a branch. |
 
 ### 16.2 Open
 

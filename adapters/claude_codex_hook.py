@@ -24,8 +24,9 @@ needs confirmation is blocked and the human runs it.
 Context: plain text on stdout for SessionStart.
 
 Events handled:
-  SessionStart          -> G5, print the active profile in one line
-  PreToolUse  (Bash)    -> G1, G2 and G3, guard the command
+  SessionStart          -> G5, print the active profile in one line, and say so when
+                           ROS_DISTRO is past its end of life
+  PreToolUse  (Bash)    -> G1, G2, G3 and G8, guard the command
   PostToolUse (Write|Edit) -> G4, check PR_BODY.md / ISSUE_BODY.md after they are written;
                               G6, advisory style check on edited source files
   Stop                  -> G7, verification claims without evidence (advisory)
@@ -41,7 +42,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'gate'))
 
-from ros2_gate import body, claims, guard, lint, profile as profile_mod  # noqa: E402
+from ros2_gate import body, claims, distros, guard, lint, profile as profile_mod  # noqa: E402
 from ros2_gate.cli import github_org, repo_root  # noqa: E402
 
 PR_BODY_RE = re.compile(r'^(?:pr|pull[-_]?request)[-_]?body\.md$', re.I)
@@ -64,10 +65,7 @@ def _read_payload() -> dict:
 
 
 def on_session_start(payload: dict, prof) -> int:
-    line = f'ros2-agent-kit: {prof.summary()}'
-    distro = os.environ.get('ROS_DISTRO')
-    if distro:
-        line += f'; ROS_DISTRO={distro}'
+    line = f'ros2-agent-kit: {prof.summary()}{distros.env_note()}'
     line += ('. Contribution rules are enforced by ros2-gate hooks: commits need the human '
              "contributor's sign-off, and where the profile says so the agent submits a pull "
              'request or an issue only after the human confirms the exact command, and does '

@@ -15,7 +15,12 @@ A backport starts only after the change is merged on `rolling`.
 
 ## 1. Targets
 
-Read `policy/distributions.json` in the kit for the active distributions and their end of life.
+List the distributions and their end of life:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" distributions
+```
+
 A fix goes to every active distribution it applies to; a feature usually goes to none.
 Rules that limit a backport:
 
@@ -23,7 +28,8 @@ Rules that limit a backport:
 - No new deprecations on a released distribution.
 - No new dependencies that are not released for that distribution.
 - The distro branch may lack code the fix relies on; then the backport is a separate change, not a cherry-pick.
-- No backport to a distribution that is absent from that file or past its `eol` date, such as `kilted` since 2026-11-30; say that it is end of life instead of branching.
+- No backport to a distribution that the list marks end of life, such as `kilted` since 2026-11-30; say so and stop, instead of branching.
+  The G8 gate stops the branch and the pull request for such a target as well.
 
 Confirm the target list with the human before branching.
 
