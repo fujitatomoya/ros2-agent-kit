@@ -16,5 +16,9 @@ Steps:
 4. `git diff --name-only $(git merge-base upstream/rolling HEAD 2>/dev/null || git merge-base origin/rolling HEAD)` and `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" lint-file <files>` on the changed files.
 5. Read the diff for the mainline rules a linter cannot see: one change per PR, file moves in their own commit, tests added with the code, docs updated when behavior changed, no new API on a released branch, no new dependency without a `package.xml` entry.
 
+6. For a change to a public header or an exported symbol, do not rule on binary compatibility.
+   The repository's ABI check decides it once the pull request is open (`python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" <org>/<repo>#<n>`).
+   Before that, anything you say about the ABI is an estimate from the `api-abi-stability` rules; label it as one.
+
 Report in this order: verdict (ready, or not ready and why), the gate output verbatim, evidence present and missing, lint findings by file, and review-rule findings with file and line.
 Do not propose PR text; the human writes it.

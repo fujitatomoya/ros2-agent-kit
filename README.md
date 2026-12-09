@@ -33,7 +33,7 @@ The slides in [presentation/overview.md](presentation/overview.md) explain the s
 | Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
 | Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool |
 | Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
-| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
+| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
 ## What the gates do
 
@@ -159,6 +159,21 @@ The detector also works on its own:
 ros-ci-for-pr --packages $(python3 tools/detect_packages.py ros2/demos#806)
 python3 tools/detect_packages.py --local     # packages touched by the current branch, no network
 ```
+
+## ABI check on the pull request
+
+Repositories such as `ros2/rclcpp` run an ABI compliance check on every pull request with [`ros2-abi-action`](https://github.com/fujitatomoya/ros2-abi-action).
+The skills read its verdict instead of letting the model judge binary compatibility from the diff, and wait for it when it is still running.
+Where a repository has no check, the agent says so and labels what it says about the ABI as an estimate.
+
+```bash
+python3 tools/abi_status.py ros2/rclcpp#3474          # state, verdict, policy, one line per library
+python3 tools/abi_status.py ros2/rclcpp#3474 --wait   # poll until the check run finishes
+python3 tools/abi_status.py ros2/rclcpp#3474 --json   # the same, with the abidiff reports
+```
+
+The script only reads GitHub, and it uses `GITHUB_ACCESS_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
+Exit codes: 0 compatible or additions only, 1 incompatible or error, 3 no verdict yet, 4 no check in that repository, 2 usage or API error.
 
 ## Skill evaluations
 

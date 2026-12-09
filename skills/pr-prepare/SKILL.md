@@ -49,6 +49,11 @@ Fill in only the factual parts:
 - The "Did you use Generative AI?" section: the tool, the model, and which parts you generated (for example "unit tests in `test_foo.cpp`; the fix itself is hand-written").
   Never leave it empty and never write "No" when you helped.
 - An "Additional Information" block titled "Verification performed" listing the evidence entries verbatim (command, exit code, commit).
+- A `Depends-On: ros2/<repo>#<n>` line of its own in that block for every unmerged pull request in another repository that this branch needs to build; ask the human which ones.
+  The ABI check builds the pull request together with them.
+- No statement about ABI compatibility.
+  The repository's ABI check posts its verdict on the pull request; see section 5.
+  A local `abidiff` run that is in the evidence ledger is listed like any other verification.
 - The description and the user-facing-change sections stay empty.
   Put an HTML comment in each with questions that help the human write it, for example `<!-- ros2-agent-kit: human writes this. What was wrong, why this fix, what did you consider and reject? -->`.
   The G4 gate reports those empty sections as warnings while the file is a draft; that is expected, and it is not a request for you to write them.
@@ -84,3 +89,17 @@ Run the command only after they confirm, and never before the final check passes
 Gate G3 enforces this: in Claude Code it shows the permission prompt for the command, and in a harness that cannot prompt from a hook it blocks the command, in which case the human runs it.
 
 Mention that the branch must be pushed to their fork first (`git push -u origin <topic>`), that G2 will require evidence for the current tree before the push, and that review replies are theirs to write too; see `review-respond`.
+
+## 5. After the pull request is open
+
+When the branch changes C or C++ code, read the repository's ABI check instead of judging binary compatibility yourself:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" ros2/<repo>#<n> --wait
+```
+
+It only reads GitHub.
+Start it as a background command when the harness has them, and tell the human the state, the verdict, and the libraries when it returns.
+The `api-abi-stability` skill explains each state.
+A first-time contributor's run waits for a maintainer's approval; say so instead of waiting.
+When the state is `not-configured`, say that the repository has no ABI check and that anything you said about compatibility is an estimate.

@@ -57,7 +57,10 @@ Then answer:
 4. One change per PR; file moves separate; no incidental changes.
 5. Tests added or changed with the code; docs updated when behavior changed.
 6. CI: `statusCheckRollup` and the ci.ros2.org badges (`ci-status` skill); failures explained.
-7. API or ABI impact on released distributions (`api-abi-stability`).
+7. API or ABI impact on released distributions.
+   For the ABI, quote the state and the verdict of the pull request's ABI check, `python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" ros2/<repo>#<n>`, and do not judge it from the diff.
+   Note it when the tool says the pull request changes the check's workflow or `.abignore`.
+   Where the repository has no check, give an estimate from `api-abi-stability` and call it one.
 8. Design document linked when the change is a feature or infrastructure.
 
 ## Output
