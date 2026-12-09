@@ -13,44 +13,32 @@ This is a personal project of a ROS 2 maintainer.
 It is not an official ROS project.
 The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](design/ros2-agent-kit-design.md).
 
-## Overview in slides
+## How it works for you
 
-The overview deck shows the kit from the side of the person who uses it: what you ask, what the agent does, and where a gate steps in.
-Three of its slides are below, and each one links to the full deck as a [PDF](presentation/overview.pdf).
-To present the deck, open [presentation/overview.html](presentation/overview.html) from a clone in a browser.
-The source is [presentation/overview.md](presentation/overview.md).
+You install the plugin, start your agent in a ROS 2 repository, and ask in plain words.
+A skill loads when your request matches it, and a gate steps in where a program can check a rule.
 
-[![What changes with the kit: four steps of a contribution, without and with the kit](presentation/slides/overview.003.png)](presentation/overview.pdf)
+![Four steps of a contribution, without and with the kit](presentation/images/before-after.svg)
 
-[![You ask in plain words, and the right skill loads](presentation/slides/overview.006.png)](presentation/overview.pdf)
+| You say | Skill that loads | What you get |
+| --- | --- | --- |
+| "Create a C++ package with a talker node" | `workspace-and-packages` | A conventional package, built and linted |
+| "colcon build fails, fix it" | `build-fix` | The first real error and the smallest fix |
+| "Fix issue #1234 in rclcpp" | `contribute-preflight` | The issue checked, and a branch from `rolling` |
+| "Commit this" | `commit` | Your name, your sign-off, an `Assisted-by` trailer |
+| "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
+| "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
+| "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
 
-[![What you see in a session: four moments and the message the kit prints at each one](presentation/slides/overview.007.png)](presentation/overview.pdf)
+There is no command to remember, and in Claude Code you can also call a skill by name, such as `/ros2:code-review`.
+During a session the gates answer with messages like these:
 
-<details>
-<summary>All 20 slides</summary>
+![Four moments of a session and the message the kit prints at each one](presentation/images/session.svg)
 
-![Slide 1: ros2-agent-kit](presentation/slides/overview.001.png)
-![Slide 2: Why this exists](presentation/slides/overview.002.png)
-![Slide 3: What changes with the kit](presentation/slides/overview.003.png)
-![Slide 4: What it gives you](presentation/slides/overview.004.png)
-![Slide 5: Get started: install the plugin](presentation/slides/overview.005.png)
-![Slide 6: You ask in plain words, and the right skill loads](presentation/slides/overview.006.png)
-![Slide 7: What you see in a session](presentation/slides/overview.007.png)
-![Slide 8: Gates along a contribution](presentation/slides/overview.008.png)
-![Slide 9: The human owns the words](presentation/slides/overview.009.png)
-![Slide 10: No claim without evidence](presentation/slides/overview.010.png)
-![Slide 11: 29 skills in five groups](presentation/slides/overview.011.png)
-![Slide 12: Design principles](presentation/slides/overview.012.png)
-![Slide 13: Architecture: one check engine, three ways in](presentation/slides/overview.013.png)
-![Slide 14: Three tiers, because each one can be bypassed](presentation/slides/overview.014.png)
-![Slide 15: Policy profiles: rules as data](presentation/slides/overview.015.png)
-![Slide 16: Inside one gate: a blocked commit](presentation/slides/overview.016.png)
-![Slide 17: Without an agent: git hooks and CI](presentation/slides/overview.017.png)
-![Slide 18: Try the gate by hand](presentation/slides/overview.018.png)
-![Slide 19: How it stays correct](presentation/slides/overview.019.png)
-![Slide 20: Summary](presentation/slides/overview.020.png)
+The session is shown for the `osra-ros2` profile in Claude Code; Codex and Gemini CLI block step 4 and give you the command to run.
 
-</details>
+The overview deck tells the whole story in 20 slides: read it as a [PDF](presentation/overview.pdf), or open [presentation/overview.html](presentation/overview.html) from a clone in a browser to present it.
+Its source is [presentation/overview.md](presentation/overview.md), in the Marp format.
 
 ## Why this exists
 
@@ -73,6 +61,8 @@ The source is [presentation/overview.md](presentation/overview.md).
 | Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
 ## What the gates do
+
+![Eight steps of a contribution and the gate at each one](presentation/images/workflow-gates.svg)
 
 | Gate | When | Check | Result |
 | --- | --- | --- | --- |
@@ -240,15 +230,15 @@ cd gate && python3 -m unittest discover -s tests -t . -v
 cd tools && python3 -m unittest discover -s tests -t . -v
 ```
 
-After a change to `presentation/overview.md` or its images, render the slides again and commit the results:
+After a change to `presentation/overview.md` or its images, render the deck again and commit the results:
 
 ```bash
 tools/build_presentation.sh
 ```
 
-It writes `presentation/overview.html`, `presentation/overview.pdf`, and one image per slide in `presentation/slides/`, using Marp CLI through `npx`, or through `docker` when Node.js is not installed.
-Through `npx` it needs a local Chrome, Edge, or Firefox; the container image brings its own browser.
-The README shows slides 3, 6, and 7 by number, so update the section above when the order of the slides changes.
+It writes `presentation/overview.html` and `presentation/overview.pdf`, using Marp CLI through `npx`, or through `docker` when Node.js is not installed.
+Through `npx` the PDF needs a local Chrome, Edge, or Firefox; the container image brings its own browser.
+The README shows the diagrams in `presentation/images/` directly, so they need no rendering.
 
 The repository applies its own rules: DCO sign-off on every commit, the ROS PR template with the generative-AI field, Apache-2.0 headers, and `ros2-gate check-range` in CI.
 See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -14,20 +14,18 @@
 # limitations under the License.
 #
 # Render presentation/overview.md with Marp CLI into the files the README links to:
-#   presentation/overview.html, presentation/overview.pdf, and one PNG per slide
-#   in presentation/slides/.
+#   presentation/overview.html and presentation/overview.pdf.
 # Usage: tools/build_presentation.sh
 # It runs Marp CLI through npx when Node.js is installed, and otherwise through the
 # marpteam/marp-cli container image with docker.
-# Through npx the PDF and the images need a local Chrome, Edge, or Firefox;
-# the container image brings its own browser.
+# Through npx the PDF needs a local Chrome, Edge, or Firefox; the container image
+# brings its own browser.
 # MARP_CLI_VERSION selects the Marp CLI release.
 # Run it after every change to the deck or its images, and commit the results.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 version="${MARP_CLI_VERSION:-4.5.1}"
 deck=presentation/overview.md
-slides=presentation/slides
 
 if command -v npx >/dev/null 2>&1; then
   runner=npx
@@ -47,15 +45,7 @@ marp() {
   fi
 }
 
-mkdir -p "$root/$slides"
-# A deck that lost slides must not leave the old images behind.
-rm -f "$root/$slides"/overview.*.png
-
 marp "$deck" -o presentation/overview.html
 marp "$deck" --allow-local-files --pdf -o presentation/overview.pdf
-marp "$deck" --allow-local-files --images png -o "$slides/overview.png"
 
-echo "rendered $(find "$root/$slides" -name 'overview.*.png' | wc -l | tr -d ' ') slides:"
-echo "  presentation/overview.html"
-echo "  presentation/overview.pdf"
-echo "  $slides/overview.NNN.png"
+echo "rendered presentation/overview.html and presentation/overview.pdf"

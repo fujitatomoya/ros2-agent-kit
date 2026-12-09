@@ -33,7 +33,7 @@ style: |
 <!--
 These slides use the Marp format.
 Open them with the "Marp for VS Code" extension.
-Render the HTML, the PDF, and the slide images that the README shows with: tools/build_presentation.sh
+Render the HTML and the PDF with: tools/build_presentation.sh
 -->
 
 ---
