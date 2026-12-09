@@ -21,7 +21,7 @@ Bloom opens the `ros/rosdistro` pull request itself; that PR body is tool-genera
 - The package is released in the target distribution, or this is a first release and the maintainer has the rights.
 - Tools: `python3-bloom`, `python3-catkin-pkg`, `ros-dev-tools`; a GitHub token for bloom's PR step, kept in the user's environment.
 
-Read `bloom-release --help` and the [release page](https://docs.ros.org/en/rolling/How-To-Guides/Releasing/Releasing-a-Package.html) rather than relying on memory; the flags change.
+Read `bloom-release --help` and the [release page](https://docs.ros.org/en/rolling/Developer-Tools/Build/Releasing/Releasing-a-Package.html) rather than relying on memory; the flags change.
 
 ## 1. Changelog and version
 

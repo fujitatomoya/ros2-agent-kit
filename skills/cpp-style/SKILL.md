@@ -13,12 +13,18 @@ description: >
 
 `ament_uncrustify` and `ament_cpplint` decide what is correct.
 This skill lists the rules an agent trained on Google-style C++ gets wrong, so the first lint run is clean.
-The full guide is the [code style page](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Code-Style-Language-Versions.html).
+The full guide is the [code style page](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Contributing-to-code/Code-Style-Language-Versions.html).
 
 ## Standard
 
-C++17 for every active distribution from Humble on; `rolling` is also C++17 unless the package's `CMakeLists.txt` says otherwise.
-Check the package, not your memory: `grep -n CMAKE_CXX_STANDARD CMakeLists.txt`.
+| Distribution | C++ | C |
+| --- | --- | --- |
+| Humble, Jazzy, Kilted | C++17 | C99 |
+| Lyrical, `rolling` | C++20 | C17 |
+
+Do not use C++20 features in code that will be backported to Humble, Jazzy, or Kilted.
+Check the package, not your memory: `grep -nE "CMAKE_CXX_STANDARD|cxx_std_|ament_ros_defaults" CMakeLists.txt`.
+Core packages on Lyrical and `rolling` do not set `CMAKE_CXX_STANDARD`; they link `ament_cmake_ros_core::ament_ros_defaults`, which carries the distribution's language requirements, see `cmake-style`.
 No Boost in core packages.
 Exceptions are allowed; `-fno-exceptions` is not a ROS 2 convention.
 

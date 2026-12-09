@@ -31,10 +31,15 @@ PIMPL classes (`std::unique_ptr<Impl> impl_`) and `rcl` structs with explicit `_
 ## Deprecation (tick-tock)
 
 1. Tick: add the replacement, mark the old API `[[deprecated("use foo() instead")]]`, keep it working, document the change.
-   Guard the attribute with the package's macro when one exists, for example `RCLCPP_DEPRECATED`.
+   C++ packages such as rclcpp use the standard attribute directly; C packages use `RCUTILS_DEPRECATED_WITH_MSG("use foo() instead")` from `rcutils/macros.h`.
+   Say in the message what replaces the API and when it goes away.
 2. Tock: remove it in the next ROS distribution, never in a patch release.
 
 No new deprecation on a released distribution; a backport must not add one.
+A deprecation may land on `rolling` at any time before the next distribution is released.
+
+Recent examples to copy from: `StaticSingleThreadedExecutor` was deprecated in Kilted and removed in Lyrical, and the free `rclcpp::spin_some` was deprecated in Lyrical and removed on `rolling`.
+Because of this, an API seen in older code or documentation may be gone; check the header on the target branch before using or recommending it.
 
 ## Visibility
 
@@ -55,5 +60,6 @@ Describe the result in the PR packet under "Verification performed".
 
 ## RMW API
 
-A change to the `rmw` API requires updating the tier 1 RMW implementations (`rmw_fastrtps`, `rmw_cyclonedds`, `rmw_connextdds`) in the same change set, and usually `rcl` and `rclcpp`.
+A change to the `rmw` API requires updating the Tier 1 RMW implementations in the same change set, and usually `rcl` and `rclcpp`.
+Those are `rmw_fastrtps`, `rmw_cyclonedds`, `rmw_connextdds`, and, from Kilted on, `rmw_zenoh`.
 Bundle those PRs in one `ci-trigger` run with `--pulls`.

@@ -1,9 +1,9 @@
 ---
 name: launch-and-interfaces
 description: >
-  ROS 2 launch files and interface definitions: Python launch files with Node, arguments,
-  parameters from YAML, remappings, includes, and composable node containers, where launch and
-  config files are installed, and msg, srv, and action definitions with their naming rules,
+  ROS 2 launch files and interface definitions: XML, YAML, and Python launch files with nodes,
+  arguments, parameters from YAML, remappings, includes, and composable node containers, where
+  launch and config files are installed, and msg, srv, and action definitions with their naming rules,
   CMake generation, and generated header and module names. Use whenever the user writes or edits
   a launch file, a parameters YAML, or a .msg, .srv, or .action file, or asks how to start several
   nodes together or define a custom message.
@@ -15,7 +15,25 @@ Verify against the installed distribution: `ros2 interface list | head` and `ros
 
 ## Launch files
 
-`launch/<name>.launch.py`:
+Launch files are XML, YAML, or Python, and the three can include each other.
+The format is a matter of preference, so use what the package already uses; reach for Python when the file needs logic that XML and YAML cannot express, since a Python launch file is the most verbose of the three.
+The recommended names are `launch/<name>_launch.xml`, `_launch.yaml`, and `_launch.py`; a Python launch file must end in `launch.py` for `ros2 launch` to complete it.
+
+`launch/talker_launch.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="use_sim_time" default="false" />
+  <node pkg="my_package" exec="talker" name="talker" namespace="demo" output="screen">
+    <param from="$(find-pkg-share my_package)/config/params.yaml" />
+    <param name="use_sim_time" value="$(var use_sim_time)" />
+    <remap from="chatter" to="conversation" />
+  </node>
+</launch>
+```
+
+The same in `launch/talker_launch.py`:
 
 ```python
 from launch import LaunchDescription
@@ -42,10 +60,12 @@ def generate_launch_description():
 ```
 
 - Install with `install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})` in CMake, or `data_files` in `setup.py` for `ament_python`.
-- Include another launch file with `IncludeLaunchDescription(PythonLaunchDescriptionSource(...))` and pass `launch_arguments`.
-- Composable nodes: `ComposableNodeContainer` with `ComposableNode(package=..., plugin='ns::Class', name=...)` runs several nodes in one process.
-- XML and YAML launch files are supported and often shorter; pick what the package already uses.
-- `ros2 launch my_package name.launch.py use_sim_time:=true` passes arguments; `--show-args` lists them.
+- Include another launch file of any format with `<include file="$(find-pkg-share other_package)/launch/other_launch.py" />`, or in Python with `IncludeLaunchDescription(PathJoinSubstitution([...]), launch_arguments={...}.items())`.
+  The path is passed directly; wrapping it in `PythonLaunchDescriptionSource` is not needed.
+- Composable nodes: `<node_container>` with `<composable_node pkg="..." plugin="ns::Class" name="..." />` children, or `ComposableNodeContainer` with `ComposableNode(package=..., plugin='ns::Class', name=...)`, runs several nodes in one process.
+  The container executable and its executor options differ per distribution; see `nodes-and-components`.
+- `ros2 launch my_package talker_launch.xml use_sim_time:=true` passes arguments; `--show-args` lists them.
+- Lyrical and newer add `string-join` and `path-join` substitutions and the `log_info`, `log_warning`, and `log_error` actions to the XML and YAML front ends; do not use them in a file that must run on an older distribution.
 
 Parameters YAML:
 
@@ -58,6 +78,7 @@ Parameters YAML:
 
 The node name key must match the launched name and namespace; `/**` applies to every node.
 Types are inferred from the YAML value, so `2` and `2.0` are different parameter types.
+On Lyrical and newer a YAML tag fixes the type when the value is ambiguous, for example `rate_hz: !!float 2` or `label: !!str true`.
 
 ## Interfaces
 
@@ -123,4 +144,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 ```
 
 Generated names: `my_interfaces/msg/status.hpp` and `my_interfaces::msg::Status` in C++, `from my_interfaces.msg import Status` in Python.
+On Lyrical and newer, variable-length primitive array fields such as `uint8[]` are generated in C++ as `rosidl::Buffer<T>` instead of `std::vector<T>`.
+It converts to `std::vector<T> &` and existing code keeps compiling, so access the field through the message and do not spell out its type.
 `ros2 interface show my_interfaces/msg/Status` confirms the build.

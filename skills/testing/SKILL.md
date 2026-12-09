@@ -48,19 +48,22 @@ TEST_F(NodeTest, publishes_once)
   exec.add_node(node);
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!received && std::chrono::steady_clock::now() < deadline) {
-    exec.spin_some(std::chrono::milliseconds(50));
+    exec.spin_once(std::chrono::milliseconds(50));
   }
   EXPECT_TRUE(received);
 }
 ```
 
 - Bound every wait; never `sleep` for a fixed time and hope.
+- Spin through an executor object: the free `rclcpp::spin_some(node)` is deprecated in Lyrical and removed on `rolling`.
+  `spin_once(timeout)` waits for work up to the timeout, while `spin_some()` returns at once when nothing is ready and turns the loop into a busy wait.
 - `ament_add_gmock` for mocks; `ament_cmake_gtest` also provides `ament_add_gtest_executable` plus `ament_add_gtest_test` when the binary needs arguments.
-- Each test gets its own node name or a unique domain to avoid cross-talk when tests run in parallel; `ros2 run domain_coordinator` is used by core packages for that.
+- Tests that create nodes must not hear each other when they run in parallel.
+  Register them with `ament_add_ros_isolated_gtest`, `ament_add_ros_isolated_gmock`, or `ament_add_ros_isolated_pytest` from `ament_cmake_ros`, which take the same arguments and give each test its own `ROS_DOMAIN_ID`; this is what the core packages do.
 
 ## pytest
 
-`ament_python` packages run every `test/test_*.py` through pytest automatically, including the `ament_flake8`, `ament_pep257`, and `ament_copyright` tests the template adds.
+`ament_python` packages run every `test/test_*.py` through pytest automatically, including the `ament_flake8`, `ament_pep257`, and `ament_copyright` tests the template adds, plus `ament_xmllint` and `ament_mypy` tests from Kilted on.
 In `ament_cmake` packages: `find_package(ament_cmake_pytest REQUIRED)` and `ament_add_pytest_test(test_name test/)`.
 Use `rclpy.init()` and `rclpy.shutdown()` in a fixture; spin with `rclpy.spin_once(node, timeout_sec=0.1)` in a bounded loop.
 
@@ -87,8 +90,19 @@ class TestTalker(unittest.TestCase):
         proc_output.assertWaitFor('publishing', process=talker, timeout=10)
 ```
 
-Register with `add_launch_test(test/test_talker.launch_test.py)` after `find_package(launch_testing_ament_cmake REQUIRED)`.
-Post-shutdown checks use `@launch_testing.post_shutdown_test()` and `launch_testing.asserts.assertExitCodes`.
+Register with `add_launch_test(test/test_talker.py)` after `find_package(launch_testing_ament_cmake REQUIRED)`; the customary name is `test/test_*.py`.
+Run it with its own domain by passing the isolation runner, as the integration testing tutorial does:
+
+```cmake
+find_package(ament_cmake_ros REQUIRED)
+find_package(launch_testing_ament_cmake REQUIRED)
+add_launch_test(test/test_talker.py RUNNER "${ament_cmake_ros_DIR}/run_test_isolated.py")
+```
+
+- Post-shutdown checks use `@launch_testing.post_shutdown_test()` and `launch_testing.asserts.assertExitCodes`.
+- `launch_testing_ros.WaitForTopics([('chatter', String)])` used as a context manager subscribes and waits with a timeout, which replaces hand-written subscriber loops.
+- On Kilted and newer, `launch_testing_ros.actions.EnableRmwIsolation()` as the first action of the description isolates the launched nodes through `rmw_test_fixture`.
+- `launch_pytest` is the alternative when plain pytest features are wanted, such as fixtures, selecting tests by name, or `skip` and `xfail` marks.
 
 ## Running
 
