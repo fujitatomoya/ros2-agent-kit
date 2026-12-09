@@ -37,6 +37,7 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" doctor` when something lo
 - **Packages**: as given, otherwise auto-detect.
 - **Build versus test split**: the user may want to build a broad set and test a subset.
 - **Extra arguments**: `--colcon-build-args`, `--colcon-test-args`, `--build`, `-c`.
+- **Badge comment**: whether the user already said to post, or not to post, the status comment on the PRs.
 
 Ask one concise question only if something is genuinely ambiguous; otherwise state your assumptions.
 
@@ -63,14 +64,25 @@ ros-ci-for-pr \
 
 - Verified flags: `--target`, `--pulls`, `--packages`, `--build`, `--comment`/`-c`, `--branch`, `--colcon-build-args`.
   For anything else, including a build/test split, run `ros-ci-for-pr --help` and read it; the tool's help is the source of truth.
-- `-c` posts status badges as comments on the PRs.
-  Include it only when the user asks for comments.
+- `-c` makes the tool post its own status block as a comment on every PR in `--pulls`: the pulls, the gist, the build and test arguments, the distro, and the job badges.
+  Propose it whenever the command has `--build`, because maintainers and reviewers expect the badges on the PR.
+  Leave it out when the user said not to comment, or when there is no `--build` and so no badge to post.
 - An unknown `--target` means the installed tool predates the distro; show the upstream error and suggest updating the package.
   Do not install from forks.
 
 **Always show the exact command and wait for an explicit go-ahead before running it.**
 CI consumes a shared build farm and `-c` posts publicly.
-A "just run it from now on" holds for this session only.
+
+Settle the comment in that same confirmation, so the user is asked once and never has to paste the badges by hand.
+Offer three answers: run it and post the comment, run it without the comment, or do not run it.
+Name the PRs that would be commented on in the question.
+Do not launch first and ask about the comment afterwards: the tool can only post while it runs, and the block is lost to the terminal otherwise.
+
+A "just run it from now on" holds for this session only, and so does the answer about the comment.
+Reuse that answer for later runs in the session, and keep `-c` visible in every command you show.
+
+The comment is the tool's output, posted by the tool with the user's token after the user confirmed the command.
+It is not text you wrote, so never add to it, reword it, or post a comment of your own next to it.
 
 ## 4. Run and report
 
@@ -79,8 +91,22 @@ If it prompts for Jenkins credentials, let the user answer in the terminal; neve
 If the environment cannot show prompts, give the user the command to run themselves.
 
 Report: the gist URL of the generated `ros2.repos`, the Jenkins job URLs or badges, and which PRs were commented on.
+With `-c`, say that the comment is posted and on which PRs; do not print the block again for the user to paste.
 On failure show the real error; the usual causes are a fine-grained token, a missing `read:org` scope, no build access, or an outdated tool for a new distro.
+
+### A comment after the fact
+
+When the jobs ran without `-c` and the user then wants the badges on the PR, do not run the tool again: that would launch a second set of jobs.
+Write the block the tool printed, unchanged and complete, to a local file, show the exact command, and run it after the user confirms:
+
+```bash
+gh pr comment 3235 --repo ros2/rclcpp --body-file ci_comment.md
+```
+
+Under a profile that does not let the agent post comments, such as `osra-ros2`, the gate blocks this command.
+Give the user the file and the command to run themselves, and do not look for a way around the gate.
 
 ## Re-runs
 
 "Same but on rolling", "add rcl_action to the test set": take the previous command from the conversation, apply the delta, show it, confirm, run.
+Keep `-c` as it was in the previous command unless the user changes it.
