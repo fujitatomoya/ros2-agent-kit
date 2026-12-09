@@ -166,6 +166,7 @@ They cost model calls, so they run before a release, not in CI; see [evals/READM
 `.github/workflows/distro-matrix.yml` runs the gate and tool tests and `evals/app_smoke.sh` inside the `ros:<distro>-ros-base` image of every active distribution listed in `policy/distributions.json`, on every change and weekly.
 The smoke check creates packages the way the `workspace-and-packages` skill says, builds them, and runs `colcon test` with the linters, so a skill instruction that stops holding on a distribution fails the build.
 Distributions whose image is not yet verified run as experimental and do not fail the workflow.
+A distribution that reaches end of life is removed from `policy/distributions.json`, which takes it out of the matrix and out of the `backport` skill's targets; the active set is Humble, Jazzy, Lyrical, and Rolling.
 
 ## Keeping pace with upstream
 

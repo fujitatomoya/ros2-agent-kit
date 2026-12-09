@@ -2,7 +2,7 @@
 name: backport
 description: >
   Backport a change that is merged on rolling to released ROS 2 distributions (humble, jazzy,
-  kilted, lyrical): choose the target distributions, cherry-pick with -x onto the distro branch,
+  lyrical): choose the target distributions, cherry-pick with -x onto the distro branch,
   check API and ABI compatibility, title the PR "[Distro] <original title>", and hand the PR to
   the human. Use whenever the user asks to backport, cherry-pick a merged PR to a distro branch,
   land a fix on humble or jazzy, or asks which distributions a fix should go to.
@@ -23,6 +23,7 @@ Rules that limit a backport:
 - No new deprecations on a released distribution.
 - No new dependencies that are not released for that distribution.
 - The distro branch may lack code the fix relies on; then the backport is a separate change, not a cherry-pick.
+- No backport to a distribution that is absent from that file or past its `eol` date, such as `kilted` since 2026-11-30; say that it is end of life instead of branching.
 
 Confirm the target list with the human before branching.
 

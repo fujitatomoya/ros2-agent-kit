@@ -641,6 +641,8 @@ A skill that falls behind mainline for one release cycle is removed.
 4. CI runs the gate tests and the application skill checks against Docker images of every active distribution in REP-2000, plus Rolling.
    The matrix is generated from `policy/distributions.json`; the application check is `evals/app_smoke.sh`, which creates packages the way the `workspace-and-packages` skill says, builds them, and runs `colcon test` with the linters inside `ros:<distro>-ros-base`.
    A distribution whose image is not yet verified runs as experimental and cannot fail the workflow.
+   A distribution that reaches end of life is removed from `policy/distributions.json`, which takes it out of the matrix and out of the `backport` targets, and from the skill descriptions that name it as a target.
+   Notes inside skills on what changed in that distribution stay, because they explain the behavior of the distributions after it.
 5. Releases follow ROS distribution releases, with patch releases for policy changes.
 
 One `rolling` branch is used, with distribution-specific notes inside skills.
@@ -761,6 +763,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-11-28 | G3 is a confirmation gate for submissions: under `osra-ros2` the agent may create or change a pull request or an issue once the human confirms the exact command, and comments and reviews stay blocked. The OSRF policy forbids an agent writing the description and taking part in a discussion, and it does not say who runs the submit command. |
 | 2026-11-28 | Confirmation uses the harness's own permission prompt where a hook can request one, which is Claude Code only. Elsewhere G3 blocks and the human runs the command, because Codex accepts `ask` and then runs the command, and Gemini CLI does not document it. |
 | 2026-11-28 | The single `agent_may_post` flag is replaced by `agent_submission` and `agent_discussion`, each `allow`, `confirm`, or `deny`; the old flag is still read, and an unknown value means `deny`. |
+| 2026-12-09 | Kilted Kaiju reached end of life on 2026-11-30 and is removed from `policy/distributions.json`, so it leaves the CI matrix and the `backport` targets; the active set is Humble, Jazzy, Lyrical, and Rolling. An end-of-life distribution is removed from the file, not kept with a flag, so the file stays the list of active distributions. |
 
 ### 16.2 Open
 
