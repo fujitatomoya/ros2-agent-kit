@@ -41,7 +41,7 @@ colcon test-result --verbose
 
 ## Lint
 
-Every package lists `ament_lint_auto` and `ament_lint_common` as `<test_depend>` and has the `BUILD_TESTING` block in CMake, or `ament_flake8`, `ament_pep257`, and `ament_copyright` tests in an `ament_python` package.
+Every package lists `ament_lint_auto` and `ament_lint_common` as `<test_depend>` and has the `BUILD_TESTING` block in CMake, or `ament_flake8`, `ament_pep257`, and `ament_copyright` tests in an `ament_python` package, with `ament_xmllint` and `ament_mypy` tests added by the template from Kilted on.
 To run one linter on changed files:
 
 ```bash

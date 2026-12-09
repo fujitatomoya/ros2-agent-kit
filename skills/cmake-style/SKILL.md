@@ -2,7 +2,8 @@
 name: cmake-style
 description: >
   The ROS 2 CMake conventions: lowercase commands, snake_case identifiers, two-space indent,
-  empty end commands, ament_cmake package structure, target-based dependencies, and the
+  empty end commands, ament_cmake package structure, target-based dependencies in place of the
+  removed ament_target_dependencies, language standard per distribution, and the
   ament_lint_auto test block. Use whenever writing or editing CMakeLists.txt or .cmake files in a
   ROS 2 package, creating an ament_cmake package, or when the user asks how to export targets,
   link dependencies, or add tests and linters in CMake.
@@ -25,7 +26,7 @@ These are the rules and the package shape it expects.
 ## Package shape (ament_cmake)
 
 ```cmake
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.20)
 project(my_package)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -37,6 +38,7 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED src/thing.cpp)
+target_compile_features(${PROJECT_NAME} PUBLIC c_std_17 cxx_std_20)  # c_std_99 cxx_std_17 before Lyrical
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
@@ -68,8 +70,13 @@ ament_package()
 
 Rules behind it:
 
-- Prefer `target_link_libraries` with exported targets (`rclcpp::rclcpp`, `${pkg_TARGETS}`) over `ament_target_dependencies`, which is deprecated on recent distributions.
-  On Humble, `ament_target_dependencies` is still the common form; follow the package.
+- Link with `target_link_libraries` and exported targets (`rclcpp::rclcpp`, `${pkg_TARGETS}`), which works on every active distribution.
+  `ament_target_dependencies` emits a deprecation warning in Kilted and is removed in Lyrical, where calling it is a configure error; replace it when touching a package, and never add a new call.
+- A target uses either the keyword form of `target_link_libraries` (`PUBLIC`, `PRIVATE`) or the plain form, not both.
+  `ament_add_gtest` links the plain way internally, so link test targets without a keyword, as above.
+- `cmake_minimum_required(VERSION 3.20)` is what `ros2 pkg create` writes from Kilted on, and 3.8 before; keep the value of the package being edited.
+- State the language standard per target with `target_compile_features(<target> PUBLIC c_std_17 cxx_std_20)`, or `c_std_99 cxx_std_17` on Humble, Jazzy, and Kilted.
+  Core packages on Lyrical and `rolling` link `ament_cmake_ros_core::ament_ros_defaults` from `find_package(ament_cmake_ros REQUIRED)` instead, which sets both.
 - `install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})` is the modern include layout.
 - Every `find_package` has a matching `<depend>` in `package.xml`; every test tool has a `<test_depend>` (`ament_lint_auto`, `ament_lint_common`, `ament_cmake_gtest`).
 - `ament_package()` is the last line.

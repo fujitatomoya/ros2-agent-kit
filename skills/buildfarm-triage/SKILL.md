@@ -18,11 +18,13 @@ The result is a summary the maintainer uses to decide what to fix or whom to not
 
 | Job | URL pattern |
 | --- | --- |
-| Binary package, Ubuntu | `https://build.ros2.org/job/<D>bin_uN64__<pkg>__ubuntu_<codename>_amd64__binary/` |
+| Binary package, Ubuntu | `https://build.ros2.org/job/<D>bin_u<U>64__<pkg>__ubuntu_<codename>_amd64__binary/` |
 | Devel (source build and test) | `https://build.ros2.org/job/<D>dev__<pkg>__ubuntu_<codename>_amd64/` |
 | Nightly, ci.ros2.org | `https://ci.ros2.org/job/nightly_linux_debug/`, `nightly_linux_release`, `nightly_linux-aarch64_release`, `nightly_win_rel`, `nightly_osx_release` |
 
-`<D>` is the distribution letter in upper case (`H` for humble, `J` for jazzy, `R` for rolling); `<codename>` is the Ubuntu release.
+`<D>` is the distribution letter in upper case (`H` for humble, `J` for jazzy, `L` for lyrical, `R` for rolling); `<codename>` is the Ubuntu release and `<U>` its first letter in upper case.
+Humble builds on `jammy` (`Hbin_uJ64`), Jazzy and Kilted on `noble` (`Jbin_uN64`, `Kbin_uN64`), Lyrical and `rolling` on `resolute` (`Lbin_uR64`, `Rbin_uR64`).
+When unsure, list the views at `https://build.ros2.org/api/json?tree=views[name]` rather than guessing a job name.
 The `lastFailedBuild` and `lastBuild` aliases avoid guessing numbers.
 
 ## Fetch

@@ -46,6 +46,10 @@ ros2 pkg create --build-type ament_python --license Apache-2.0 \
   --dependencies rclpy --node-name listener my_py_package
 ```
 
+`--library-name <name>` adds a library with its header instead of, or next to, the node.
+The generated files follow the distribution: from Lyrical on the CMake template requires C17 and C++20, where Humble to Kilted require C99 and C++17, and from Kilted on it asks for CMake 3.20 and the Python template adds `py.typed` plus `ament_xmllint` and `ament_mypy` tests.
+Keep what the template of the target distribution generated instead of copying a `CMakeLists.txt` from another distribution.
+
 Naming (REP-144): lowercase letters, digits, and underscores, starting with a letter, no hyphens, and the package name equals the CMake project name and the directory name.
 One build type per package; C++ and Python in one package needs `ament_cmake_python`, which is rarely worth it.
 Interfaces (`msg`, `srv`, `action`) live in their own `<name>_interfaces` package so that users can depend on messages without the nodes.
@@ -85,6 +89,7 @@ Interfaces (`msg`, `srv`, `action`) live in their own `<name>_interfaces` packag
 
 - `ament_cmake` with `CMakeLists.txt`; see the `cmake-style` skill.
 - `ament_python` with `setup.py`, `setup.cfg`, `resource/<package>`, and `<package>/__init__.py`; executables come from `entry_points.console_scripts`; launch and config files are installed through `data_files`.
+  Test requirements go in `extras_require={'test': ['pytest']}`; `tests_require` is deprecated by setuptools.
 - `ament_cmake` packages that only hold interfaces use `rosidl_generate_interfaces`; see `launch-and-interfaces`.
 
 ## Multiple repositories

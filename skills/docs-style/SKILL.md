@@ -36,10 +36,15 @@ Sub-subsection
 ~~~~~~~~~~~~~~
 ```
 
-Underlines are at least as long as the text.
-Code blocks are `.. code-block:: bash` with a blank line and a 3-space indent.
-Tabs for distributions use the `.. tabs::` directive already present on neighboring pages; copy a sibling page's structure.
-Build locally with `make html` in the documentation repository when changing more than a sentence.
+Underlines are exactly as long as the title.
+Code blocks are `.. code-block:: <language>` followed by a blank line and a 3-space indent.
+Commands to type in a terminal use `console` with a `$` prompt on each command line, so that output can follow and the copy button takes only the commands; `bash` is for scripts, without `$`.
+Tabs use the `.. tabs::` directive with `.. group-tab::` entries already present on neighboring pages; copy a sibling page's structure.
+Inside the documentation repository, link to other pages with `:doc:` and a relative path, not with a docs.ros.org URL.
+Build locally with `make html` when changing more than a sentence, and run `make lint`, `make test`, and `make spellcheck` before proposing the change.
+
+The site was reorganized into sections such as `Get-Started`, `ROS-Framework`, `Developer-Tools`, and `The-ROS2-Project`, so page paths remembered from older versions are often wrong.
+Find the page in the repository tree, or check that the URL resolves, before citing it.
 
 ## Package README
 

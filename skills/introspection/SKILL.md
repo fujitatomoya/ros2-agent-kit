@@ -21,8 +21,10 @@ echo "$ROS_DISTRO $ROS_DOMAIN_ID $RMW_IMPLEMENTATION"
 ros2 daemon stop && ros2 daemon start   # when the graph looks stale (modifies the daemon only)
 ```
 
-Discovery scope: `ROS_LOCALHOST_ONLY=1` on older distributions, `ROS_AUTOMATIC_DISCOVERY_RANGE` and `ROS_STATIC_PEERS` on recent ones; `ros2 doctor --report` prints which applies.
+Discovery scope is set with `ROS_AUTOMATIC_DISCOVERY_RANGE` (`SUBNET` by default, `LOCALHOST`, `OFF`, `SYSTEM_DEFAULT`) and `ROS_STATIC_PEERS` on Jazzy and newer.
+`ROS_LOCALHOST_ONLY=1` is the Humble way; it is deprecated in Jazzy and removed in Kilted, where setting it has no effect.
 Two machines must share `ROS_DOMAIN_ID` and a compatible `RMW_IMPLEMENTATION`.
+Fast DDS is the default RMW; `rmw_zenoh_cpp` is Tier 1 from Kilted on and needs a router for discovery, started with `ros2 run rmw_zenoh_cpp rmw_zenohd`.
 
 ## Graph
 
@@ -60,10 +62,13 @@ ros2 component list                    # containers and loaded components
 ## Data
 
 ```bash
-ros2 bag record -o run1 /chatter /tf   # or -a for everything, with care for bandwidth
+ros2 bag record -o run1 --topics /chatter /tf   # or -a for everything, with care for bandwidth
 ros2 bag info run1
 ros2 bag play run1 --rate 0.5
 ```
+
+`--topics` exists on Jazzy and newer and is required from Lyrical on, where positional topic names were removed.
+Humble only takes them positionally: `ros2 bag record -o run1 /chatter /tf`.
 
 ## Logging
 
@@ -73,7 +78,7 @@ export RCUTILS_CONSOLE_OUTPUT_FORMAT="[{severity} {time}] [{name}]: {message}"
 export RCUTILS_COLORIZED_OUTPUT=1
 ```
 
-Logs also land under `~/.ros/log/`.
+Logs also land under `$ROS_LOG_DIR` if set, else `$ROS_HOME/log`, else `~/.ros/log/`.
 
 ## What to report
 
