@@ -30,6 +30,14 @@ It writes no code.
    - commits are authored and signed off by the human, with an `Assisted-by` trailer when you helped;
    - you open or change a PR or an issue only after the human confirms the exact command, and you never post comments or reviews;
    - you only report build, lint, and test results that you actually ran.
+4. If the user names a released distribution or its branch as the target, check it before anything else:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-target <branch>
+   ```
+
+   If it reports end of life, stop here: tell the user the date and the active distributions, and do no further work.
+   The G8 gate stops the branch and the pull request for such a target anyway, so stopping now is what saves the effort.
 
 ## 2. The issue
 

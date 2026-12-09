@@ -2,7 +2,7 @@
 name: backport
 description: >
   Backport a change that is merged on rolling to released ROS 2 distributions (humble, jazzy,
-  kilted, lyrical): choose the target distributions, cherry-pick with -x onto the distro branch,
+  lyrical): choose the target distributions, cherry-pick with -x onto the distro branch,
   check API and ABI compatibility, title the PR "[Distro] <original title>", and hand the PR to
   the human. Use whenever the user asks to backport, cherry-pick a merged PR to a distro branch,
   land a fix on humble or jazzy, or asks which distributions a fix should go to.
@@ -15,7 +15,12 @@ A backport starts only after the change is merged on `rolling`.
 
 ## 1. Targets
 
-Read `policy/distributions.json` in the kit for the active distributions and their end of life.
+List the distributions and their end of life:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" distributions
+```
+
 A fix goes to every active distribution it applies to; a feature usually goes to none.
 Rules that limit a backport:
 
@@ -23,6 +28,8 @@ Rules that limit a backport:
 - No new deprecations on a released distribution.
 - No new dependencies that are not released for that distribution.
 - The distro branch may lack code the fix relies on; then the backport is a separate change, not a cherry-pick.
+- No backport to a distribution that the list marks end of life, such as `kilted` since 2026-11-30; say so and stop, instead of branching.
+  The G8 gate stops the branch and the pull request for such a target as well.
 
 Confirm the target list with the human before branching.
 

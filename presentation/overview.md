@@ -200,7 +200,7 @@ states that they wrote the description, understand every change, and verified it
 | Mechanism | What it catches |
 | --- | --- |
 | `source-watch` workflow, weekly | An upstream policy document changed; it opens an issue, and the target is to reflect the change within 14 days |
-| `distro-matrix` workflow | A skill instruction or the gate breaks on Humble, Jazzy, Kilted, Lyrical, or Rolling |
+| `distro-matrix` workflow | A skill instruction or the gate breaks on Humble, Jazzy, Lyrical, or Rolling |
 | Skill trigger evals | A skill that no longer loads for its prompt, or that fires on an unrelated request |
 | Gate unit tests | Regressions in the checks, on the Python of every supported distribution |
 | Dogfooding | The kit's own pull requests must pass `ros2-gate check-range` |

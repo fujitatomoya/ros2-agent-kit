@@ -59,9 +59,31 @@ class Adapter(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn('profile osra-ros2', out)
 
+    def test_session_start_says_when_the_distribution_is_end_of_life(self):
+        day = {'ROS2_GATE_TODAY': '2026-12-09'}
+        code, out, err = run_hook(payload('SessionStart', self.repo, source='startup'),
+                                  env=dict(day, ROS_DISTRO='kilted'))
+        self.assertEqual(code, 0, err)
+        self.assertIn('ROS_DISTRO=kilted, which is end of life since 2026-11-30', out)
+        code, out, err = run_hook(payload('SessionStart', self.repo, source='startup'),
+                                  env=dict(day, ROS_DISTRO='jazzy'))
+        self.assertIn('ROS_DISTRO=jazzy', out)
+        self.assertNotIn('end of life', out)
+
     def gh(self, command, **extra):
         return payload('PreToolUse', self.repo, tool_name='Bash',
                        tool_input={'command': command}, tool_use_id='t1', **extra)
+
+    def test_pre_tool_use_blocks_work_on_an_end_of_life_distribution(self):
+        day = {'ROS2_GATE_TODAY': '2026-12-09', 'CLAUDE_PROJECT_DIR': self.repo}
+        for command in ('git switch -c fix origin/kilted', 'gh pr create --base kilted --fill'):
+            code, out, err = run_hook(self.gh(command), env=day)
+            self.assertEqual(code, 2, command)
+            self.assertIn('ros2-gate G8 blocked', err, command)
+            self.assertIn('kilted reached end of life on 2026-11-30', err, command)
+            self.assertEqual(out, '', command)
+        code, out, err = run_hook(self.gh('git switch -c fix origin/rolling'), env=day)
+        self.assertEqual(code, 0, err)
 
     def test_pre_tool_use_asks_before_gh_pr_create_in_claude_code(self):
         code, out, err = run_hook(self.gh('gh pr create --fill'),

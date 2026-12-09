@@ -1,5 +1,5 @@
 {
-  "description": "ros2-agent-kit gates: G5 profile at session start, G1, G2 and G3 on git/gh commands, G4 on PR and issue body files, G6 on edited source files, G7 on stop. Event names are shared by Claude Code and Codex.",
+  "description": "ros2-agent-kit gates: G5 profile at session start, G1, G2, G3 and G8 on git/gh commands, G4 on PR and issue body files, G6 on edited source files, G7 on stop. Event names are shared by Claude Code and Codex.",
   "hooks": {
     "SessionStart": [
       {

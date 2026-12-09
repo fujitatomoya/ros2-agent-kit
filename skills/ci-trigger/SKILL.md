@@ -5,8 +5,8 @@ description: >
   ros-ci-for-pr (from ros-tooling/ros-github-scripts), with automatic detection of the
   affected ROS packages from the PR diffs. Use whenever the user wants to run, launch, or
   kick off ROS CI, ci.ros2.org, Jenkins, or buildfarm jobs for a ROS 2 PR, mentions
-  ros-ci-for-pr, asks to test a ros2/* pull request on a distro (rolling, lyrical, kilted,
-  jazzy, humble), asks which packages a PR touches, or wants to bundle several PRs into one
+  ros-ci-for-pr, asks to test a ros2/* pull request on a distro (rolling, lyrical, jazzy,
+  humble), asks which packages a PR touches, or wants to bundle several PRs into one
   CI run, even without saying "CI" (for example "build rclcpp#3235 on the buildfarm").
 ---
 

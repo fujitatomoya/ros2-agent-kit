@@ -28,8 +28,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (__version__, body, claims as claims_mod, commit, doctor as doctor_mod, evidence,
-               gitinfo, guard, lint, profile as profile_mod)
+from . import (__version__, body, claims as claims_mod, commit, distros, doctor as doctor_mod,
+               evidence, gitinfo, guard, lint, profile as profile_mod)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -63,11 +63,7 @@ def _emit(report: Report, as_json: bool) -> int:
 
 def cmd_profile(args, prof, cwd) -> int:
     if args.short:
-        line = f'ros2-gate: {prof.summary()}'
-        distro = os.environ.get('ROS_DISTRO')
-        if distro:
-            line += f'; ROS_DISTRO={distro}'
-        print(line)
+        print(f'ros2-gate: {prof.summary()}{distros.env_note()}')
         return PASS
     if args.json:
         print(json.dumps({'id': prof.id, 'reason': prof.reason,
@@ -189,6 +185,48 @@ def cmd_install_hooks(args, cwd) -> int:
     return _emit(doctor_mod.install_hooks(cwd, force=args.force), args.json)
 
 
+def cmd_check_target(args, prof, cwd) -> int:
+    """G8 on demand: is this branch the branch of a distribution past its end of life?"""
+    report = Report()
+    day = distros.today()
+    known = distros.load()
+    remotes = distros.remote_names(cwd) if '/' in args.branch else None
+    found = distros.find(distros.branch_name(args.branch, remotes) or '', known)
+    if found is None:
+        report.info(distros.GATE, f'{args.branch} is not the branch of a ROS 2 distribution; '
+                                  'nothing to check')
+    elif not found.end_of_life(day):
+        until = f' until {found.eol.isoformat()}' if found.eol else ''
+        report.info(distros.GATE, f'ROS 2 {found.name} is active{until}')
+    else:
+        mode = distros.mode(prof)
+        active = distros.active_names(known, day)
+        level = {'deny': 'error', 'confirm': 'warning'}.get(mode, 'info')
+        fix = {'deny': 'stop before any work is done and tell the human; upstream takes no '
+                       'more changes for it',
+               'confirm': 'ask the human to confirm that work on it is intended before doing '
+                          'any'}.get(mode)
+        report.add(level, distros.GATE, distros.describe(found, active), fix=fix,
+                   subject=args.branch)
+    return _emit(report, args.json)
+
+
+def cmd_distributions(args) -> int:
+    day = distros.today()
+    known = distros.load()
+    if args.json:
+        print(json.dumps({'today': day.isoformat(), 'distributions': [
+            {'name': d.name, 'eol': d.eol.isoformat() if d.eol else None,
+             'active': not d.end_of_life(day)} for d in known]}, indent=2))
+        return PASS
+    for d in known:
+        if d.end_of_life(day):
+            print(f'{d.name}: end of life since {d.eol.isoformat()}')
+        else:
+            print(f'{d.name}: active' + (f' until {d.eol.isoformat()}' if d.eol else ''))
+    return PASS
+
+
 def cmd_guard(args, prof, cwd, identities) -> int:
     words = list(args.command)
     if words and words[0] == '--':
@@ -258,8 +296,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser('install-hooks', help='install tier C git hooks (commit-msg, pre-push)')
     sp.add_argument('--force', action='store_true', help='replace existing foreign hooks')
 
+    sp = sub.add_parser('check-target', help='say whether a branch belongs to a distribution '
+                                             'that is past its end of life (G8)')
+    sp.add_argument('branch', help='a branch or a ref, for example kilted or upstream/kilted')
+
+    sub.add_parser('distributions', help='list the ROS 2 distributions as active or end of life')
+
     sp = sub.add_parser('guard', help='decide whether a shell command is allowed, blocked, or '
-                                      'needs the human to confirm it (G1, G2, G3)')
+                                      'needs the human to confirm it (G1, G2, G3, G8)')
     sp.add_argument('command', nargs=argparse.REMAINDER, help='the command, after --')
     return p
 
@@ -280,6 +324,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_pr_body(args, prof, cwd)
         if args.cmd == 'check-issue-body':
             return cmd_check_issue_body(args, prof, cwd)
+        if args.cmd == 'check-target':
+            return cmd_check_target(args, prof, cwd)
+        if args.cmd == 'distributions':
+            return cmd_distributions(args)
         if args.cmd == 'guard':
             return cmd_guard(args, prof, cwd, identities)
         if args.cmd == 'run':

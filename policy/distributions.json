@@ -1,7 +1,14 @@
 {
-  "_comment": "Active ROS 2 distributions per REP-2000, used by the backport skill and the CI distribution matrix. Verify against https://docs.ros.org/en/rolling/Releases.html when a distribution is released or reaches end of life. image_verified says whether the ros:<name> Docker image has been confirmed to exist for the CI matrix.",
-  "verified": "2026-11-25",
+  "_comment": "ROS 2 distributions per REP-2000 with their end-of-life dates, used by gate G8, the backport skill, and the CI distribution matrix. A distribution is active until its eol date has passed; an entry past it stays in this list, because G8 needs the name to stop work that targets it. Verify against https://docs.ros.org/en/rolling/Releases.html when a distribution is released or its dates change; an eol given there as a month is written as the last day of that month. image_verified says whether the ros:<name> Docker image has been confirmed to exist for the CI matrix, and is needed only while a distribution is active.",
+  "verified": "2026-12-09",
   "distributions": [
+    {"name": "ardent", "released": "2017-12-08", "eol": "2018-12-31"},
+    {"name": "bouncy", "released": "2018-07-02", "eol": "2019-07-31"},
+    {"name": "crystal", "released": "2018-12-14", "eol": "2019-12-31"},
+    {"name": "dashing", "released": "2019-05-31", "eol": "2021-05-31"},
+    {"name": "eloquent", "released": "2019-11-22", "eol": "2020-11-30"},
+    {"name": "foxy", "released": "2020-06-05", "eol": "2023-06-20"},
+    {"name": "galactic", "released": "2021-05-23", "eol": "2022-12-09"},
     {
       "name": "humble",
       "released": "2022-05-23",
@@ -11,6 +18,7 @@
       "python": "3.10",
       "image_verified": true
     },
+    {"name": "iron", "released": "2023-05-23", "eol": "2024-12-04"},
     {
       "name": "jazzy",
       "released": "2024-05-23",
@@ -31,7 +39,7 @@
     },
     {
       "name": "lyrical",
-      "released": "2026-05-23",
+      "released": "2026-05-22",
       "eol": "2031-05-31",
       "lts": true,
       "ubuntu": "26.04",

@@ -43,14 +43,16 @@ The slides in [presentation/overview.md](presentation/overview.md) explain the s
 | G2 | The agent runs `git push` | Every commit since the merge base passes G1, and the evidence ledger holds a successful build and test for the current tree | Block |
 | G3 | The agent runs `gh pr create`, `gh issue create`, any `gh` comment, review, edit, or merge command, or a mutating `gh api` call | Creating or changing a pull request or an issue runs only after you confirm the exact command; comments and reviews are not allowed for the agent | Confirm, or block for comments and reviews |
 | G4 | The agent writes `PR_BODY.md` or `ISSUE_BODY.md` | Every template section is present, the generative-AI disclosure is filled in, no placeholder is left; sections the human writes may stay empty in a draft | Block |
-| G5 | Session start | The active profile and ROS distribution are printed | Inform |
+| G5 | Session start | The active profile and ROS distribution are printed, with a warning when that distribution is past its end of life | Inform |
 | G6 | The agent edits a C++, Python, CMake, XML, or documentation file | The ament linter for that file type when installed, otherwise 100 columns, tabs, one sentence per line | Advise |
 | G7 | The agent ends its turn | A claim such as "all tests pass" without a matching successful entry in the evidence ledger | Advise |
+| G8 | The agent creates a branch from, or opens a pull request against, the branch of a ROS 2 distribution that is past its end of life | The `eol` date of that distribution in `policy/distributions.json` has passed; the message gives the date and the active distributions, so the work stops before it starts | Block |
 
 G3 follows the OSRF policy: you write the description and the replies, and you stay responsible for what is submitted.
 It confirms through the harness's own permission prompt, which today only Claude Code can show from a hook.
 In Codex, Gemini CLI, and Claude Code's bypass-permissions mode it blocks the command and gives it to you to run, so nothing is submitted unconfirmed.
-The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post.
+The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post, and G8 asks you to confirm instead of blocking.
+G8 only looks at commands that start work: checking out or comparing an end-of-life branch stays allowed.
 
 ## Evidence ledger
 
@@ -131,6 +133,8 @@ python3 gate/ros2-gate check-range                  # every commit since the mer
 python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234
 python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report
 python3 gate/ros2-gate guard -- gh pr create        # allow, block, or ask you to confirm, with the reason
+python3 gate/ros2-gate check-target upstream/kilted # is this branch a distribution past its end of life
+python3 gate/ros2-gate distributions                # every distribution, active or end of life
 python3 gate/ros2-gate lint-file src/node.cpp       # fast advisory style check
 echo "all tests pass" | python3 gate/ros2-gate check-claims   # claims without evidence
 ```
@@ -166,6 +170,8 @@ They cost model calls, so they run before a release, not in CI; see [evals/READM
 `.github/workflows/distro-matrix.yml` runs the gate and tool tests and `evals/app_smoke.sh` inside the `ros:<distro>-ros-base` image of every active distribution listed in `policy/distributions.json`, on every change and weekly.
 The smoke check creates packages the way the `workspace-and-packages` skill says, builds them, and runs `colcon test` with the linters, so a skill instruction that stops holding on a distribution fails the build.
 Distributions whose image is not yet verified run as experimental and do not fail the workflow.
+A distribution is active until its `eol` date in that file has passed, and leaves the matrix on the day after it without a change to the kit.
+The entry stays in the file, so that G8 can name the distribution; `python3 gate/ros2-gate distributions` lists each one as active or end of life.
 
 ## Keeping pace with upstream
 

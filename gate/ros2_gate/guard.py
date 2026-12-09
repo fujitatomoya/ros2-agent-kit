@@ -16,16 +16,20 @@
 
 Only ``git`` and ``gh`` invocations are inspected. Everything else is allowed
 so the gate stays narrow and fast next to other plugins' hooks.
+
+G1 is on ``git commit``, G2 on ``git push``, G3 on ``gh`` commands that write to GitHub, and
+G8 on a new branch or a pull request that targets a distribution past its end of life.
 """
 
 from __future__ import annotations
 
+import datetime
 import shlex
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
-from . import evidence, gitinfo
+from . import distros, evidence, gitinfo
 from .identities import AgentIdentities
 from .profile import Profile
 
@@ -51,6 +55,16 @@ _GH_API_DISCUSSION_WORDS = ('comment', 'review', 'replies', 'reaction')
 _GIT_COMMIT_VALUE_FLAGS = {'-m', '--message', '-F', '--file', '-C', '--reuse-message',
                            '-c', '--reedit-message', '--author', '--date', '-t', '--template',
                            '--fixup', '--squash', '--trailer', '--cleanup', '--pathspec-from-file'}
+# git commands that create a branch, with the flags of each that take a value, and the gh
+# commands that name the base branch of a pull request (G8).
+_GIT_SWITCH_CREATE = {'-c', '-C', '--create', '--force-create'}
+_GIT_SWITCH_VALUE_FLAGS = _GIT_SWITCH_CREATE | {'--orphan', '--conflict'}
+_GIT_CHECKOUT_CREATE = {'-b', '-B'}
+_GIT_CHECKOUT_VALUE_FLAGS = _GIT_CHECKOUT_CREATE | {'--orphan', '--conflict'}
+_GIT_WORKTREE_VALUE_FLAGS = _GIT_CHECKOUT_CREATE | {'--reason'}
+_GIT_BRANCH_CREATE_FLAGS = {'-f', '--force', '-t', '--track', '--no-track', '-q', '--quiet'}
+_GIT_BRANCHING = ('switch', 'checkout', 'worktree', 'branch')
+_GH_PR_BASE_VERBS = {'create', 'edit'}
 
 
 @dataclass
@@ -229,11 +243,92 @@ def _message_has_signoff(info: dict, cwd: Optional[str]) -> Optional[bool]:
     return None
 
 
+def _positionals(args: List[str], value_flags: Iterable[str]) -> List[str]:
+    """Positional arguments before ``--``, without flags and the values of ``value_flags``."""
+    result: List[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == '--':
+            break
+        if tok in value_flags:
+            i += 2
+            continue
+        if not (tok.startswith('-') and len(tok) > 1):
+            result.append(tok)
+        i += 1
+    return result
+
+
+def _has_flag(args: List[str], flags: Iterable[str]) -> bool:
+    return any(a.split('=', 1)[0] in flags for a in args)
+
+
+def _new_branch_start(sub: str, args: List[str]) -> Tuple[bool, Optional[str]]:
+    """``(creates a branch, start point)``; the start point is None when the command names none."""
+    if sub == 'switch' and _has_flag(args, _GIT_SWITCH_CREATE):
+        rest = _positionals(args, _GIT_SWITCH_VALUE_FLAGS)
+        return True, rest[0] if rest else None
+    if sub == 'checkout' and _has_flag(args, _GIT_CHECKOUT_CREATE):
+        rest = _positionals(args, _GIT_CHECKOUT_VALUE_FLAGS)
+        return True, rest[0] if rest else None
+    if sub == 'worktree' and args[:1] == ['add'] and _has_flag(args, _GIT_CHECKOUT_CREATE):
+        rest = _positionals(args[1:], _GIT_WORKTREE_VALUE_FLAGS)
+        return True, rest[1] if len(rest) > 1 else None
+    if sub == 'branch' and all(a in _GIT_BRANCH_CREATE_FLAGS for a in args if a.startswith('-')):
+        rest = _positionals(args, ())
+        if rest:
+            return True, rest[1] if len(rest) > 1 else None
+    return False, None
+
+
+def _eol_decision(ref: str, what: str, profile: Profile, remotes: Optional[Iterable[str]],
+                  today: Optional[datetime.date]) -> Optional[Decision]:
+    """G8: a decision when ``ref`` is the branch of a distribution past its end of life."""
+    mode = distros.mode(profile)
+    if mode == 'allow':
+        return None
+    hit = distros.end_of_life_target(ref, remotes, today)
+    if hit is None:
+        return None
+    text = f'{what} targets an end-of-life distribution: {distros.describe(*hit)}'
+    if mode == 'deny':
+        return Decision(BLOCK, distros.GATE, text + '; upstream takes no more changes for it, so '
+                                                    'stop here, before any work is done, and '
+                                                    'tell the human')
+    return Decision(ASK, distros.GATE, text + '; it gets no more releases upstream, so the human '
+                                              'confirms that work on it is intended')
+
+
+def _guard_git_branch(sub: str, args: List[str], profile: Profile, cwd: Optional[str],
+                      today: Optional[datetime.date]) -> Decision:
+    """G8 at the earliest point: a new branch that starts from an end-of-life distribution."""
+    creates, start = _new_branch_start(sub, args)
+    if not creates or distros.mode(profile) == 'allow':
+        return Decision(ALLOW)
+    if start is None:
+        # No start point on the command line: the new branch starts from the current one.
+        try:
+            start = gitinfo.run_git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd,
+                                    check=False).strip()
+        except (gitinfo.GitError, OSError):
+            start = ''
+        if not start:
+            return Decision(ALLOW)
+        d = _eol_decision(start, f'a branch from the current branch {start}', profile, (), today)
+    else:
+        d = _eol_decision(start, f'a branch from {start}', profile, distros.remote_names(cwd),
+                          today)
+    return d or Decision(ALLOW)
+
+
 def _guard_git(tokens: List[str], profile: Profile, identities: AgentIdentities,
-               cwd: Optional[str]) -> Decision:
+               cwd: Optional[str], today: Optional[datetime.date] = None) -> Decision:
     sub, args, overrides = _git_subcommand(tokens)
     if sub == 'push':
         return _guard_git_push(args, profile, identities, cwd)
+    if sub in _GIT_BRANCHING:
+        return _guard_git_branch(sub, args, profile, cwd, today)
     if sub != 'commit':
         return Decision(ALLOW)
     info = _parse_git_commit_args(args)
@@ -366,7 +461,39 @@ def _classify_gh(tokens: List[str]) -> Tuple[Optional[str], str]:
     return None, ''
 
 
-def _guard_gh(tokens: List[str], profile: Profile) -> Decision:
+def _gh_pr_base(tokens: List[str]) -> Optional[str]:
+    """The base branch a ``gh`` command gives to a pull request, when it names one."""
+    positional = [t for t in tokens[1:] if not t.startswith('-')]
+    if positional[:1] == ['pr'] and positional[1:2] and positional[1] in _GH_PR_BASE_VERBS:
+        for i, tok in enumerate(tokens):
+            if tok in ('--base', '-B') and i + 1 < len(tokens):
+                return tokens[i + 1]
+            if tok.startswith('--base='):
+                return tok.split('=', 1)[1]
+    elif positional[:1] == ['api'] and any('/pulls' in t for t in positional):
+        for tok in tokens:
+            if tok.startswith('base='):
+                return tok.split('=', 1)[1]
+    return None
+
+
+def _guard_gh(tokens: List[str], profile: Profile,
+              today: Optional[datetime.date] = None) -> Decision:
+    """G8 on the base branch of a pull request, then G3 on what is sent to GitHub."""
+    base = _gh_pr_base(tokens)
+    eol = _eol_decision(base, f'a pull request with base {base}', profile, (), today) if base \
+        else None
+    if eol is not None and eol.decision == BLOCK:
+        return eol
+    posting = _guard_gh_posting(tokens, profile)
+    if eol is None or posting.decision == BLOCK:
+        return posting
+    if posting.decision == ASK:
+        return Decision(ASK, f'{eol.gate}, {posting.gate}', f'{eol.reason}; {posting.reason}')
+    return eol
+
+
+def _guard_gh_posting(tokens: List[str], profile: Profile) -> Decision:
     """G3: what the agent may send to GitHub, and whether the human confirms it first."""
     kind, what = _classify_gh(tokens)
     if kind is None:
@@ -395,8 +522,11 @@ def _guard_gh(tokens: List[str], profile: Profile) -> Decision:
 
 
 def guard(command: str, profile: Profile, identities: AgentIdentities,
-          cwd: Optional[str] = None) -> Decision:
-    """Decide on a command line: the first block wins, then the first ask, else allow."""
+          cwd: Optional[str] = None, today: Optional[datetime.date] = None) -> Decision:
+    """Decide on a command line: the first block wins, then the first ask, else allow.
+
+    ``today`` is the date G8 compares end-of-life dates with; the default is the current date.
+    """
     pending: Optional[Decision] = None
     for seg in segments(command):
         seg = _strip_prefixes(seg)
@@ -405,11 +535,11 @@ def guard(command: str, profile: Profile, identities: AgentIdentities,
         prog = seg[0].rsplit('/', 1)[-1]
         if prog in ('bash', 'sh', 'zsh') and '-c' in seg:
             inner = seg[seg.index('-c') + 1] if seg.index('-c') + 1 < len(seg) else ''
-            d = guard(inner, profile, identities, cwd)
+            d = guard(inner, profile, identities, cwd, today)
         elif prog == 'git':
-            d = _guard_git(seg, profile, identities, cwd)
+            d = _guard_git(seg, profile, identities, cwd, today)
         elif prog == 'gh':
-            d = _guard_gh(seg, profile)
+            d = _guard_gh(seg, profile, today)
         else:
             continue
         if d.allowed:

@@ -12,11 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import unittest
 
 from tests import helpers
 from ros2_gate import guard, profile as profile_mod
 
+DAY = datetime.date(2026, 12, 9)  # Kilted reached end of life on 2026-11-30
 OSRA = helpers.load_profile('osra-ros2')
 APP = helpers.load_profile('app')
 DCO = helpers.load_profile('generic-dco')
@@ -167,6 +169,134 @@ class GitCommit(unittest.TestCase):
     def test_non_git_commands_untouched(self):
         for cmd in ('colcon build --symlink-install', 'rm -rf build', 'ls', ''):
             self.assertTrue(self.check(cmd).allowed, cmd)
+
+
+class EndOfLifeTarget(unittest.TestCase):
+    """G8: work that targets a distribution past its end of life stops before it starts."""
+
+    def setUp(self):
+        self.repo = helpers.new_repo(remote='git@github.com:me/rclcpp.git')
+        helpers.git(self.repo, 'remote', 'add', 'upstream', 'https://github.com/ros2/rclcpp.git')
+
+    def check(self, cmd, prof=OSRA, day=DAY):
+        return guard.guard(cmd, prof, IDS, cwd=self.repo, today=day)
+
+    def assert_blocked(self, cmd, name, **kwargs):
+        d = self.check(cmd, **kwargs)
+        self.assertEqual(d.decision, guard.BLOCK, cmd)
+        self.assertEqual(d.gate, 'G8', cmd)
+        self.assertIn(f'ROS 2 {name} reached end of life', d.reason, cmd)
+        self.assertIn('humble, jazzy, lyrical, rolling', d.reason, cmd)
+
+    def test_new_branch_from_an_eol_distribution_is_blocked(self):
+        for cmd in ('git switch -c fix upstream/kilted',
+                    'git switch --create fix origin/kilted',
+                    'git switch --create=fix origin/kilted',
+                    'git switch -C fix kilted',
+                    'git checkout -b fix upstream/kilted',
+                    'git checkout -B fix refs/remotes/upstream/kilted',
+                    'git worktree add -b fix ../wt upstream/kilted',
+                    'git branch fix upstream/kilted',
+                    'git branch --no-track fix kilted',
+                    'git switch -c backport/kilted/fix upstream/kilted',
+                    'git fetch upstream && git switch -c fix upstream/kilted',
+                    'bash -c "git switch -c fix upstream/kilted"'):
+            self.assert_blocked(cmd, 'kilted')
+        self.assert_blocked('git checkout -b fix upstream/iron', 'iron')
+        self.assert_blocked('git switch -c fix origin/foxy', 'foxy')
+        d = self.check('git switch -c fix upstream/kilted')
+        self.assertIn('2026-11-30', d.reason)
+        self.assertIn('before any work is done', d.reason)
+
+    def test_active_distributions_and_other_commands_are_allowed(self):
+        for cmd in ('git switch -c fix upstream/rolling',
+                    'git switch -c fix upstream/jazzy',
+                    'git checkout -b fix upstream/humble',
+                    'git switch -c fix',
+                    'git switch -c kilted-notes upstream/rolling',
+                    'git switch -c fix fix/kilted',
+                    'git switch -c fix backport/kilted/topic',
+                    'git switch kilted',
+                    'git checkout upstream/kilted',
+                    'git switch --detach upstream/kilted',
+                    'git worktree add ../wt upstream/kilted',
+                    'git branch',
+                    'git branch -d kilted',
+                    'git branch --list kilted',
+                    'git branch -m kilted old',
+                    'git log upstream/kilted',
+                    'git diff upstream/kilted upstream/lyrical',
+                    'git cherry-pick -x abc1234'):
+            self.assertTrue(self.check(cmd).allowed, cmd)
+
+    def test_new_branch_from_the_current_eol_branch_is_blocked(self):
+        helpers.commit(self.repo, 'first', signoff=True)
+        for cmd in ('git switch -c fix', 'git checkout -b fix', 'git branch fix'):
+            self.assertTrue(self.check(cmd).allowed, cmd)
+        helpers.git(self.repo, 'switch', '-q', '-c', 'kilted')
+        for cmd in ('git switch -c fix', 'git checkout -b fix', 'git branch fix',
+                    'git worktree add -b fix ../wt'):
+            self.assert_blocked(cmd, 'kilted')
+        self.assertIn('current branch kilted', self.check('git switch -c fix').reason)
+        self.assertTrue(self.check('git switch -c fix upstream/rolling').allowed)
+
+    def test_pull_request_base_is_blocked(self):
+        for cmd in ('gh pr create --base kilted --title x',
+                    'gh pr create --base=kilted --fill',
+                    'gh pr create -B kilted',
+                    'gh pr edit 5 --base kilted',
+                    'gh api repos/ros2/rclcpp/pulls -f title=x -f head=me:fix -f base=kilted'):
+            self.assert_blocked(cmd, 'kilted')
+
+    def test_other_pull_request_commands_keep_their_g3_decision(self):
+        for cmd in ('gh pr create --base rolling --title x', 'gh pr create --base jazzy',
+                    'gh pr create --base feature/kilted', 'gh pr create --fill',
+                    'gh api repos/ros2/rclcpp/pulls -f title=x -f base=rolling'):
+            d = self.check(cmd)
+            self.assertEqual((d.decision, d.gate), (guard.ASK, 'G3'), cmd)
+        for cmd in ('gh pr list --base kilted', 'gh pr view 5', 'gh pr checkout 5'):
+            self.assertTrue(self.check(cmd).allowed, cmd)
+        self.assertEqual(self.check('gh pr comment 5 -b kilted').gate, 'G3')
+
+    def test_the_date_decides(self):
+        self.assertTrue(self.check('git switch -c fix upstream/kilted',
+                                   day=datetime.date(2026, 11, 30)).allowed)
+        self.assert_blocked('git switch -c fix upstream/kilted', 'kilted',
+                            day=datetime.date(2026, 12, 1))
+        d = self.check('git switch -c fix upstream/humble', day=datetime.date(2027, 6, 1))
+        self.assertEqual((d.decision, d.gate), (guard.BLOCK, 'G8'))
+        self.assertIn('jazzy, lyrical, rolling', d.reason)
+        self.assertNotIn('humble,', d.reason)
+
+    def test_app_and_dco_profiles_ask_the_human(self):
+        for prof in (APP, DCO):
+            for cmd in ('git switch -c fix upstream/kilted', 'gh pr create --base kilted'):
+                d = self.check(cmd, prof)
+                self.assertEqual((d.decision, d.gate), (guard.ASK, 'G8'), cmd)
+                self.assertIn('human confirms', d.reason, cmd)
+            self.assertTrue(self.check('git switch -c fix upstream/jazzy', prof).allowed)
+            self.assertTrue(self.check('gh pr create --base jazzy', prof).allowed)
+
+    def test_profile_modes(self):
+        def prof(eol=None, **authorship):
+            rules = {'authorship': authorship}
+            if eol is not None:
+                rules['branching'] = {'eol_target': eol}
+            return profile_mod.Profile('custom', {'rules': rules})
+        # A profile from before G8 has no rule and is not affected.
+        self.assertTrue(self.check('git switch -c fix upstream/kilted', prof()).allowed)
+        self.assertTrue(self.check('gh pr create --base kilted', prof()).allowed)
+        self.assertTrue(self.check('git switch -c fix upstream/kilted', prof('allow')).allowed)
+        self.assert_blocked('git switch -c fix upstream/kilted', 'kilted', prof=prof('confrim'))
+        # Both gates ask: one prompt carries both reasons.
+        both = self.check('gh pr create --base kilted',
+                          prof('confirm', agent_submission='confirm'))
+        self.assertEqual((both.decision, both.gate), (guard.ASK, 'G8, G3'))
+        self.assertIn('end of life', both.reason)
+        self.assertIn('wrote the description', both.reason)
+        # A block from G3 wins over a confirmation from G8.
+        denied = self.check('gh pr create --base kilted', prof('confirm', agent_submission='deny'))
+        self.assertEqual((denied.decision, denied.gate), (guard.BLOCK, 'G3'))
 
 
 if __name__ == '__main__':
