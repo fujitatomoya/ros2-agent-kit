@@ -13,6 +13,45 @@ This is a personal project of a ROS 2 maintainer.
 It is not an official ROS project.
 The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](design/ros2-agent-kit-design.md).
 
+## Overview in slides
+
+The overview deck shows the kit from the side of the person who uses it: what you ask, what the agent does, and where a gate steps in.
+Three of its slides are below, and each one links to the full deck as a [PDF](presentation/overview.pdf).
+To present the deck, open [presentation/overview.html](presentation/overview.html) from a clone in a browser.
+The source is [presentation/overview.md](presentation/overview.md).
+
+[![What changes with the kit: four steps of a contribution, without and with the kit](presentation/slides/overview.003.png)](presentation/overview.pdf)
+
+[![You ask in plain words, and the right skill loads](presentation/slides/overview.006.png)](presentation/overview.pdf)
+
+[![What you see in a session: four moments and the message the kit prints at each one](presentation/slides/overview.007.png)](presentation/overview.pdf)
+
+<details>
+<summary>All 20 slides</summary>
+
+![Slide 1: ros2-agent-kit](presentation/slides/overview.001.png)
+![Slide 2: Why this exists](presentation/slides/overview.002.png)
+![Slide 3: What changes with the kit](presentation/slides/overview.003.png)
+![Slide 4: What it gives you](presentation/slides/overview.004.png)
+![Slide 5: Get started: install the plugin](presentation/slides/overview.005.png)
+![Slide 6: You ask in plain words, and the right skill loads](presentation/slides/overview.006.png)
+![Slide 7: What you see in a session](presentation/slides/overview.007.png)
+![Slide 8: Gates along a contribution](presentation/slides/overview.008.png)
+![Slide 9: The human owns the words](presentation/slides/overview.009.png)
+![Slide 10: No claim without evidence](presentation/slides/overview.010.png)
+![Slide 11: 29 skills in five groups](presentation/slides/overview.011.png)
+![Slide 12: Design principles](presentation/slides/overview.012.png)
+![Slide 13: Architecture: one check engine, three ways in](presentation/slides/overview.013.png)
+![Slide 14: Three tiers, because each one can be bypassed](presentation/slides/overview.014.png)
+![Slide 15: Policy profiles: rules as data](presentation/slides/overview.015.png)
+![Slide 16: Inside one gate: a blocked commit](presentation/slides/overview.016.png)
+![Slide 17: Without an agent: git hooks and CI](presentation/slides/overview.017.png)
+![Slide 18: Try the gate by hand](presentation/slides/overview.018.png)
+![Slide 19: How it stays correct](presentation/slides/overview.019.png)
+![Slide 20: Summary](presentation/slides/overview.020.png)
+
+</details>
+
 ## Why this exists
 
 - **Common, consistent skills:** one shared set of agent skills helps developers and users make ROS 2 better.
@@ -20,8 +59,6 @@ The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](
 - **No reinventing the wheel:** nobody has to write the same ROS 2 skills and rules again and again.
 - **AI guidelines built in:** the ROS guidelines for AI-assisted contributions are implemented in the skills and plugins.
 - **More useful tools:** developers and maintainers get more tools for their everyday ROS 2 work.
-
-The slides in [presentation/overview.md](presentation/overview.md) explain the same points with diagrams.
 
 ## What is in the box
 
@@ -202,6 +239,16 @@ After re-verifying, `python3 tools/watch_sources.py --update` stores the new has
 cd gate && python3 -m unittest discover -s tests -t . -v
 cd tools && python3 -m unittest discover -s tests -t . -v
 ```
+
+After a change to `presentation/overview.md` or its images, render the slides again and commit the results:
+
+```bash
+tools/build_presentation.sh
+```
+
+It writes `presentation/overview.html`, `presentation/overview.pdf`, and one image per slide in `presentation/slides/`, using Marp CLI through `npx`, or through `docker` when Node.js is not installed.
+Through `npx` it needs a local Chrome, Edge, or Firefox; the container image brings its own browser.
+The README shows slides 3, 6, and 7 by number, so update the section above when the order of the slides changes.
 
 The repository applies its own rules: DCO sign-off on every commit, the ROS PR template with the generative-AI field, Apache-2.0 headers, and `ros2-gate check-range` in CI.
 See [CONTRIBUTING.md](CONTRIBUTING.md).
