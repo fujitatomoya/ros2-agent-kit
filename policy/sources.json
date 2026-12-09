@@ -1,5 +1,5 @@
 {
-  "_comment": "Every upstream document a rule depends on. The weekly source-watch workflow runs tools/watch_sources.py, which fetches url (or watch_url when the canonical page blocks automated clients), compares the hash with sha256, and opens an issue on change. Run tools/watch_sources.py --update after re-verifying.",
+  "_comment": "Every upstream document a rule depends on. The weekly source-watch workflow runs tools/watch_sources.py, which fetches url (or watch_url when the canonical page blocks automated clients or is rendered from a file in a repository), compares the hash with sha256, and opens an issue on change. Run tools/watch_sources.py --update after re-verifying.",
   "sources": {
     "osrf-genai-policy": {
       "title": "OSRF policy on the use of generative tools in contributions",
@@ -19,13 +19,17 @@
       "title": "ROS 2 developer guide",
       "url": "https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Developer-Guide.html",
       "verified": "2026-12-09",
-      "sha256": "text:77fae56b55f571a8c47c413215c94850683bcf00f5c2d64eef2f500562350436"
+      "sha256": "blob:0d755a846af848070a4ce9736b9beb75c25fd6c9",
+      "watch_url": "https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing/Developer-Guide.rst",
+      "watch_note": "The rendered docs.ros.org page carries the site navigation and the version list, which change without the article changing; the reStructuredText source is watched instead, and the commit history of that file shows what changed."
     },
     "ros2-making-a-pr": {
       "title": "Making a pull request",
       "url": "https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Making-a-PR.html",
       "verified": "2026-12-09",
-      "sha256": "text:cf86b7cfcac3f8232f715e7ba7753c2199a83a1d8ddcfe4d3652b20e3fc25a5e"
+      "sha256": "blob:e99ae03f7f21d27db272238cd5a4c808152c1690",
+      "watch_url": "https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing/Making-a-PR.rst",
+      "watch_note": "The rendered docs.ros.org page carries the site navigation and the version list, which change without the article changing; the reStructuredText source is watched instead, and the commit history of that file shows what changed."
     },
     "ros2-org-templates": {
       "title": "ros2 organization PR and issue templates",
