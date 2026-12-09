@@ -13,6 +13,32 @@ This is a personal project of a ROS 2 maintainer.
 It is not an official ROS project.
 The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](design/ros2-agent-kit-design.md).
 
+## How it works for you
+
+You install the plugin, start your agent in a ROS 2 repository, and ask in plain words.
+A skill loads when your request matches it, and a gate steps in where a program can check a rule.
+
+![Four steps of a contribution, without and with the kit](presentation/images/before-after.svg)
+
+| You say | Skill that loads | What you get |
+| --- | --- | --- |
+| "Create a C++ package with a talker node" | `workspace-and-packages` | A conventional package, built and linted |
+| "colcon build fails, fix it" | `build-fix` | The first real error and the smallest fix |
+| "Fix issue #1234 in rclcpp" | `contribute-preflight` | The issue checked, and a branch from `rolling` |
+| "Commit this" | `commit` | Your name, your sign-off, an `Assisted-by` trailer |
+| "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
+| "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
+| "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
+
+There is no command to remember, and in Claude Code you can also call a skill by name, such as `/ros2:code-review`.
+During a session the gates answer with messages like these:
+
+![Four moments of a session and the message the kit prints at each one](presentation/images/session.svg)
+
+The session is shown for the `osra-ros2` profile in Claude Code; Codex and Gemini CLI block step 4 and give you the command to run.
+
+The overview deck tells the whole story in 20 slides: [open the rendered slides](https://raw.githack.com/fujitatomoya/ros2-agent-kit/main/presentation/overview.html) in a browser.
+
 ## Why this exists
 
 - **Common, consistent skills:** one shared set of agent skills helps developers and users make ROS 2 better.
@@ -20,8 +46,6 @@ The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](
 - **No reinventing the wheel:** nobody has to write the same ROS 2 skills and rules again and again.
 - **AI guidelines built in:** the ROS guidelines for AI-assisted contributions are implemented in the skills and plugins.
 - **More useful tools:** developers and maintainers get more tools for their everyday ROS 2 work.
-
-The slides in [presentation/overview.md](presentation/overview.md) explain the same points with diagrams.
 
 ## What is in the box
 
@@ -36,6 +60,8 @@ The slides in [presentation/overview.md](presentation/overview.md) explain the s
 | Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
 ## What the gates do
+
+![Eight steps of a contribution and the gate at each one](presentation/images/workflow-gates.svg)
 
 | Gate | When | Check | Result |
 | --- | --- | --- | --- |
@@ -202,6 +228,16 @@ After re-verifying, `python3 tools/watch_sources.py --update` stores the new has
 cd gate && python3 -m unittest discover -s tests -t . -v
 cd tools && python3 -m unittest discover -s tests -t . -v
 ```
+
+After a change to `presentation/overview.md` or its images, render the deck again with [Marp CLI](https://github.com/marp-team/marp-cli) from the repository root, and commit the results:
+
+```bash
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md -o presentation/overview.html
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md --pdf --allow-local-files -o presentation/overview.pdf
+```
+
+Without Node.js, the `marpteam/marp-cli:v4.5.1` container image takes the same arguments after `docker run --rm --init -v "$PWD:/home/marp/app" -e MARP_USER="$(id -u):$(id -g)" marpteam/marp-cli:v4.5.1`.
+The README links to the HTML through raw.githack.com, which serves the file on `main` as a web page, and `presentation/overview.pdf` is kept for reference.
 
 The repository applies its own rules: DCO sign-off on every commit, the ROS PR template with the generative-AI field, Apache-2.0 headers, and `ros2-gate check-range` in CI.
 See [CONTRIBUTING.md](CONTRIBUTING.md).

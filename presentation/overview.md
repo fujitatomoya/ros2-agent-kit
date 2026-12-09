@@ -1,20 +1,25 @@
 ---
 marp: true
+lang: en
 theme: default
 paginate: true
 size: 16:9
 title: ros2-agent-kit overview
-description: What ros2-agent-kit is, what it gives a ROS 2 developer, and how its parts work.
+description: What ros2-agent-kit is, what it gives a ROS 2 developer, how you use it, and how its parts work.
 footer: '[tomoyafujita@github](https://github.com/fujitatomoya) / [tomoyafujita@linkedin](https://www.linkedin.com/in/tomoya-fujita-5bb656b6/)'
 style: |
-  section { padding: 48px 64px 56px; font-size: 26px; }
+  section { padding: 56px 64px 56px; font-size: 26px; }
   section.lead { text-align: center; }
+  header { left: 64px; top: 20px; font-size: 16px; font-weight: 700; color: #7b8794; }
   footer { left: 64px; font-size: 16px; }
   h1 { font-size: 56px; }
   h2 { font-size: 38px; margin-bottom: 0.4em; }
   table { font-size: 21px; }
   pre { font-size: 18px; }
   img { display: block; margin: 0 auto; }
+  section.caption p { font-size: 20px; color: #52606d; }
+  section.compact table { font-size: 20px; }
+  section.compact p { font-size: 22px; }
 ---
 
 <!-- _class: lead -->
@@ -24,14 +29,18 @@ style: |
 
 # ros2-agent-kit
 
-### Agent skills, hooks, and checks for ROS 2 development and mainline contribution for Claude Code, Codex, and Gemini CLI.
+### Agent skills, hooks, and checks for ROS 2 development and mainline contribution, on Claude Code, Codex, and Gemini CLI.
 
 <!--
 These slides use the Marp format.
-Open them with the "Marp for VS Code" extension, or export with: npx @marp-team/marp-cli overview.md --pdf --allow-local-files
+Open them with the "Marp for VS Code" extension, or render them from the repository root with Marp CLI:
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md -o presentation/overview.html
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md --pdf --allow-local-files -o presentation/overview.pdf
 -->
 
 ---
+
+<!-- header: What it is -->
 
 ## Why this exists
 
@@ -63,6 +72,84 @@ Under the ROS 2 profile the agent submits a pull request or an issue only after 
 
 ---
 
+<!-- header: Using it -->
+
+## Get started: install the plugin
+
+```text
+# Claude Code
+/plugin marketplace add fujitatomoya/ros2-agent-kit
+/plugin install ros2@ros2-agent-kit
+```
+
+```bash
+# Codex: then install "ros2" from the marketplace in the Codex app and trust its hooks
+codex plugin marketplace add fujitatomoya/ros2-agent-kit
+
+# Gemini CLI, from the generated branch
+gemini extensions install https://github.com/fujitatomoya/ros2-agent-kit --ref gemini
+```
+
+Requirements: `git`, and `python3` 3.10 or newer.
+Then start your agent in a ROS 2 repository: the kit selects the rules for that repository and prints them at session start.
+
+---
+
+<!-- _class: compact -->
+
+## You ask in plain words, and the right skill loads
+
+| You say | Skill that loads | What you get |
+| --- | --- | --- |
+| "Create a C++ package with a talker node" | `workspace-and-packages` | A conventional package, built and linted |
+| "colcon build fails, fix it" | `build-fix` | The first real error and the smallest fix |
+| "Fix issue #1234 in rclcpp" | `contribute-preflight` | The issue checked, and a branch from `rolling` |
+| "Commit this" | `commit` | Your name, your sign-off, an `Assisted-by` trailer |
+| "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
+| "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
+| "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
+
+There is no command to remember: a skill loads when your request matches it.
+In Claude Code you can also call one by name, such as `/ros2:code-review`.
+
+---
+
+<!-- _class: caption -->
+
+## What you see in a session
+
+![Four moments of a session and the message the kit prints at each one w:1100](images/session.svg)
+
+Shown for the `osra-ros2` profile in Claude Code; Codex and Gemini CLI block step 4 and give you the command to run.
+
+---
+
+## Gates along a contribution
+
+![Eight steps of a contribution and the gate at each one w:1100](images/workflow-gates.svg)
+
+---
+
+## The human owns the words
+
+![What the agent prepares and what the human writes and confirms w:1100](images/authorship.svg)
+
+---
+
+## No claim without evidence
+
+![The evidence ledger and the three places that read it w:1100](images/evidence-ledger.svg)
+
+---
+
+## 29 skills in five groups
+
+![Skills grouped as contribution, code rules, application development, developer workflow, maintainer w:1100](images/skills-map.svg)
+
+---
+
+<!-- header: How it works -->
+
 ## Design principles
 
 - **Checks over prose:** if a program can check a rule, it is a gate, and skills explain how to pass it.
@@ -92,6 +179,8 @@ Tiers B and C call the same engine and read the same profile, so each rule is wr
 
 ---
 
+<!-- _class: caption -->
+
 ## Policy profiles: rules as data
 
 ![Profile selection order and the rules of each profile w:1100](images/profile-selection.svg)
@@ -100,35 +189,13 @@ A profile is one JSON file in `policy/profiles/`, and the first match wins.
 
 ---
 
-## Gates along a contribution
-
-![Eight steps of a contribution and the gate at each one w:1100](images/workflow-gates.svg)
-
----
+<!-- _class: caption -->
 
 ## Inside one gate: a blocked commit
 
 ![Sequence from the request to the block and the allowed retry w:1100](images/hook-flow.svg)
 
 The gate fails open: if the kit itself breaks, the command is allowed and a note is printed.
-
----
-
-## No claim without evidence
-
-![The evidence ledger and the three places that read it w:1100](images/evidence-ledger.svg)
-
----
-
-## The human owns the words
-
-![What the agent prepares and what the human writes and confirms w:1100](images/authorship.svg)
-
----
-
-## 29 skills in five groups
-
-![Skills grouped as contribution, code rules, application development, developer workflow, maintainer w:1100](images/skills-map.svg)
 
 ---
 
@@ -156,28 +223,9 @@ steps:
 
 ---
 
-## Install
+## Try the gate by hand
 
-```text
-# Claude Code
-/plugin marketplace add fujitatomoya/ros2-agent-kit
-/plugin install ros2@ros2-agent-kit
-```
-
-```bash
-# Codex
-codex plugin marketplace add fujitatomoya/ros2-agent-kit
-
-# Gemini CLI, from the generated branch
-gemini extensions install https://github.com/fujitatomoya/ros2-agent-kit --ref gemini
-```
-
-Requirements: `git`, and `python3` 3.10 or newer.
-The gate engine has no third-party dependencies and makes no network calls.
-
----
-
-## Try it in two minutes
+From a clone of this repository, without an agent:
 
 ```bash
 python3 gate/ros2-gate profile        # which rules apply here, and why
@@ -207,14 +255,16 @@ states that they wrote the description, understand every change, and verified it
 
 ---
 
+<!-- header: '' -->
+
 ## Summary
 
-- The kit teaches an agent the ROS 2 rules through skills, and enforces the checkable ones through gates.
+- You ask in plain words: skills bring the ROS 2 rules to the agent, and gates enforce the ones a program can check.
 - One engine, `ros2-gate`, serves agent hooks, git hooks, and CI, and reads its rules from JSON profiles.
 - You keep the parts that are yours: the sign-off, the words, and the final say on every submission.
 
 Read more:
 
-- [README](../README.md) for the parts list and commands.
-- [Design document](../design/ros2-agent-kit-design.md) for the rationale, the roadmap, and the sources of every rule.
-- [Policy profiles](../policy/profiles/) for the rules themselves.
+- [README](https://github.com/fujitatomoya/ros2-agent-kit#readme) for the parts list and commands.
+- [Design document](https://github.com/fujitatomoya/ros2-agent-kit/blob/main/design/ros2-agent-kit-design.md) for the rationale, the roadmap, and the sources of every rule.
+- [Policy profiles](https://github.com/fujitatomoya/ros2-agent-kit/tree/main/policy/profiles) for the rules themselves.
