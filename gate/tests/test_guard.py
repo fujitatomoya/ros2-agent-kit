@@ -89,6 +89,17 @@ class GhPosting(unittest.TestCase):
         self.assertTrue(d.needs_confirmation)
         self.assertEqual(d.command, 'gh pr create --fill')
 
+    def test_upstream_ci_tool_comment_is_not_a_gh_post(self):
+        # ros-ci-for-pr -c posts the tool's own badges after the human confirmed the command
+        # in the ci-trigger skill; G3 covers gh only, and gets no exception for the same block
+        # sent through gh.
+        cmd = 'ros-ci-for-pr --target rolling --pulls ros2/rclcpp#3451 --packages rclcpp --build -c'
+        for prof in (OSRA, APP, DCO):
+            self.assertTrue(self.check(cmd, prof).allowed, prof.id)
+        later = 'gh pr comment 3451 --repo ros2/rclcpp --body-file ci_comment.md'
+        self.assertEqual(self.check(later).decision, guard.BLOCK)
+        self.assertTrue(self.check(later, APP).allowed)
+
     def test_app_profile_allows_posting(self):
         for cmd in ('gh pr create', 'gh pr comment 1 -b hi'):
             self.assertTrue(self.check(cmd, APP).allowed, cmd)

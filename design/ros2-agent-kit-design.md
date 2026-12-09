@@ -422,7 +422,7 @@ Both are Markdown files with `name`, `description`, and `tools` front matter, li
 | Submitting a pull request or an issue | Run the command after the human confirms it | Submit without confirmation |
 | Replies on GitHub, Discourse, Zulip | Help the human understand the comment | Draft or post the reply, even with confirmation |
 | Review findings and issue analysis | Report them to the human with file, line, and evidence | Post them as a review or a comment, or write the comment text |
-| CI jobs on ci.ros2.org | Detect packages, compose the command, run it after confirmation | Launch without confirmation, or post badge comments unless asked |
+| CI jobs on ci.ros2.org | Detect packages, compose the command with the badge comment, run it after one confirmation that covers both | Launch without confirmation, post the badge comment without it, or add words of its own to the comment |
 
 ### 8.2 PR packet
 
@@ -500,8 +500,8 @@ The skill works in four phases.
    It accepts URLs, `org/repo#N`, and shorthand, and asks one question only when something is ambiguous.
    When the PR targets a distribution branch, that distribution is used and stated.
 2. Detect the affected packages with `tools/detect_packages.py` when the user did not list them, and show the list grouped by PR so the user can trim it.
-3. Compose the `ros-ci-for-pr` command, show it, and wait for confirmation.
-4. Run it and report the gist URL, the Jenkins job links, and any failure with its likely cause.
+3. Compose the `ros-ci-for-pr` command, show it, and wait for one confirmation that covers the launch and the badge comment.
+4. Run it and report the gist URL, the Jenkins job links, the PRs that were commented on, and any failure with its likely cause.
 
 Package detection is deterministic code, not model inference, following P3.
 The script fetches each PR's changed files, lists the PR head tree, finds every `package.xml`, maps each file to its deepest enclosing package directory, and reads the package name from that `package.xml`.
@@ -521,7 +521,14 @@ Launching CI is a privileged action.
 It consumes a shared build farm, and `-c` posts a public badge comment on each PR.
 The skill therefore always shows the exact command and waits for an explicit go-ahead.
 A standing "just run it" is honored within one session and never carried across sessions.
-Badges are posted only when the user asks for them.
+
+The badge comment is decided in that same confirmation.
+The skill proposes `-c` whenever the command starts a build, and the user answers once: run and comment, run without the comment, or do not run.
+The tool can only post while it runs, so a launch without `-c` leaves the maintainer to copy the badges from the terminal into the PR by hand, which is the friction this skill exists to remove.
+The answer holds for the session like the go-ahead does, and `-c` stays visible in every command shown.
+The comment is the tool's own output, posted by the tool with the user's token; the agent adds nothing to it.
+When the jobs already ran without `-c`, the skill does not launch them again.
+It writes the printed block unchanged to a file and posts it with `gh pr comment` after confirmation, which G3 allows or blocks by the profile's `agent_discussion` rule like any other comment.
 
 Credentials are never stored or echoed.
 The skill uses the ambient `GITHUB_ACCESS_TOKEN`, falls back to `gh auth token` for package detection only, and lets `ros-ci-for-pr` handle Jenkins authentication.
@@ -859,6 +866,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-09 | G8 stops work that targets an end-of-life distribution, at the creation of the branch and again at the pull request, because a hook is deterministic and costs no model tokens, and a skill instruction can be skipped. It blocks under `osra-ros2` and asks for confirmation under `app` and `generic-dco`, where a team may still maintain such a branch. |
 | 2026-12-09 | Binary compatibility is read from the repository's ABI check (`ros2-abi-action`) with `tools/abi_status.py` wherever the check exists; the model estimates only where it does not, and labels the estimate. The reader detects the check from the workflow files on the base branch instead of a list of repositories, and lives in `tools/` because it uses the GitHub API. |
 | 2026-12-09 | Developer workflow skills with general names, `code-review`, `code-tour`, `issue-review`, `build-fix`, and `create-pr`, are in scope because users and developers expect them; non-goal 4 is narrowed to skills without ROS 2 content. `code-review` and `issue-review` are read-only and never post, and `create-pr` serves repositories outside `osra-ros2` and hands over to `pr-prepare` inside it. |
+| 2026-12-09 | `ci-trigger` proposes `ros-ci-for-pr -c` whenever it starts a build, and one confirmation covers the launch and the badge comment, replacing "badges only when asked"; a maintainer should not have to paste the badges by hand. G3 gets no exception: a comment posted afterwards through `gh` still follows `agent_discussion`. |
 
 ### 16.2 Open
 

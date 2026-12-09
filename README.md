@@ -151,6 +151,7 @@ python3 tools/fetch_templates.py ros2
 ## CI on ci.ros2.org
 
 The `ci-trigger` skill composes `ros-ci-for-pr` commands with the packages detected from the PR diffs, shows the command, and runs it only after you confirm.
+The same confirmation asks whether to post the status badges on the PRs with `-c`, so you answer once and never paste them by hand.
 It needs `ros-ci-for-pr` installed, a classic GitHub token in `GITHUB_ACCESS_TOKEN` with the `public_repo`, `gist`, and `read:org` scopes, and build access to ci.ros2.org.
 The kit never stores or prints the token.
 The detector also works on its own:
