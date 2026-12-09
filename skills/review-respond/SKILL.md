@@ -40,6 +40,7 @@ Do not write the reply text, not even as a suggestion.
 Do not resolve threads, request re-review, or comment; `gh pr review`, `gh pr comment`, and `gh api` calls that write comments or reviews are blocked under this profile, even with the human's confirmation.
 
 The push is the human's go-ahead: show `git push` and run it when they confirm; G2 checks the commits and the evidence first.
+Every push starts the repository's ABI check again; read the new verdict with `tools/abi_status.py --wait` as the `api-abi-stability` skill describes, and report it.
 
 ## Timing
 

@@ -280,6 +280,7 @@ Keeping them out of `ros2-gate` preserves the guarantee that hooks and CI gates 
 The first helper is `fetch_templates.py`, which caches an organization's default PR and issue templates for section 6.5.
 The second is `detect_packages.py`, described in section 8.6.
 It has a local mode that reads `git diff` against the merge base and walks the working tree for `package.xml`, so contribution skills can use it without any network access.
+The third is `abi_status.py`, which reads the verdict of a pull request's ABI compliance check and is described in section 8.7.
 
 ## 7. Components
 
@@ -297,8 +298,8 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 | `pr-prepare` | Build the PR packet, see section 8.2 | M1 |
 | `issue-report` | Choose the tracker, search duplicates, gather environment facts, see section 8.3 | M1 |
 | `review-respond` | Explain review comments and implement code changes; never drafts replies | M2 |
-| `backport` | Rolling-first rule, backport title format, API and ABI checks, optional hand-off to `ci-trigger` | M2 |
-| `api-abi-stability` | Public API, ABI, tick-tock deprecation, no deprecations after a distribution release | M2 |
+| `backport` | Rolling-first rule, backport title format, candidates and result read from the ABI check, optional hand-off to `ci-trigger` | M2 |
+| `api-abi-stability` | Reads the ABI check of a pull request, see section 8.7; the rules the check cannot see: public API, tick-tock deprecation, no deprecations after a distribution release | M2 |
 
 **Maintainer workflows**
 
@@ -507,6 +508,54 @@ Badges are posted only when the user asks for them.
 Credentials are never stored or echoed.
 The skill uses the ambient `GITHUB_ACCESS_TOKEN`, falls back to `gh auth token` for package detection only, and lets `ros-ci-for-pr` handle Jenkins authentication.
 The README documents the minimum classic token scopes, `public_repo`, `gist`, and `read:org`, and notes that fine-grained tokens do not work for job creation.
+
+### 8.7 ABI compliance check
+
+Whether a change keeps binary compatibility decides if it can land on a released distribution, and it is the question behind most backport decisions.
+The `api-abi-stability` skill first answered it by having the model read the diff against a list of rules, which costs tokens and can be wrong in both directions.
+
+ROS 2 core repositories are adopting an ABI check on every pull request, starting with `ros2/rclcpp`.
+It is built on `ros2-abi-action`: the workflow builds the target branch and the pull request merged into it, compares every shared library with `abidiff`, and records one verdict per library, `compatible`, `additions-only`, `incompatible`, or `error`.
+The action applies REP-0009 from the target branch: strict on a released distribution, where an incompatible change fails the check, and advisory on `rolling`.
+The result appears on the pull request as a check, a sticky comment, the `ABI compatible` or `ABI break` label, and `backport-<distro>` candidate labels.
+
+Following P3 and P5, the kit treats that verdict as the answer and the model as its reader.
+The skills use three sources in a fixed order and name the one they used:
+
+1. The check on the pull request, read with `tools/abi_status.py`.
+2. A local `abidiff` run on two builds, recorded in the evidence ledger, when there is no pull request yet or the repository has no check.
+3. An estimate from the rules in `api-abi-stability`, always labelled as an estimate, when neither exists.
+
+`abi_status.py` is deterministic code in `tools/`, like package detection.
+It finds the workflow on the pull request's base branch that calls the action's `check.yml`, so it works in every repository that adopts the action and reports `not-configured` everywhere else, with no list of repositories to maintain.
+It then finds that workflow's run for the head commit and downloads the `abidiff-*` report artifacts, each of which holds `verdict.json` and the `abidiff` report.
+Without a token, or after the artifacts have expired, it reads the check's sticky comment instead; only a comment by `github-actions[bot]` for the current head commit counts.
+
+It reports one of six states, because a missing verdict has several causes that call for different actions:
+
+| State | Cause |
+| --- | --- |
+| `verdict` | The check finished for the head commit |
+| `pending` | The run is queued or in progress |
+| `awaiting-approval` | GitHub holds the run of a first-time contributor until a maintainer approves it, on every push |
+| `not-started` | No run for the head commit: just pushed, or a merge conflict |
+| `no-verdict` | The run ended without a verdict, usually because a build failed |
+| `not-configured` | No workflow on the base branch calls the action |
+
+With `--wait` the script polls until the run finishes.
+An agent starts it in the background once the pull request is open and reports when it returns, instead of spending turns on polling or on its own analysis.
+The exit status separates a compatible verdict, an incompatible one, no verdict, and no check.
+
+The verdict files and the reports are produced while building the pull request's own code, so the script treats them as data: an unknown verdict becomes `error`, text is flattened to printable lines, and sizes are capped.
+A pull request can also change the check itself, so the script notes when it touches `.github/workflows/` or `.abignore`, and the skills pass that on to the maintainer.
+A diff job that left no verdict is reported as `error` for its library, so a partial result is never read as compatible.
+
+The check compares ELF libraries on Linux.
+Templates and inline functions in headers, default arguments, source compatibility, Windows and macOS, and the deprecation rules stay in the `api-abi-stability` skill as rules to read the code against, and the skill says that a `compatible` verdict answers the binary question only.
+
+`pr-prepare` writes no ABI statement into the packet, adds the `Depends-On:` lines the check uses to build paired pull requests together, and reads the check after the pull request is open.
+`backport` reads the check of the merged `rolling` pull request to choose candidates, and the strict check of the backport pull request for the result that counts.
+`maintainer-triage`, `ci-status`, `review-respond`, and the `contribution-auditor` subagent point to the same script.
 If the installed tool prompts for Jenkins credentials interactively, the user answers in the terminal, and the skill must not capture what is entered.
 Prerequisites are verified once per session on first use, and the skill offers setup help instead of failing cold.
 A user without ci.ros2.org access still gets package detection and the composed command, and can hand that command to a maintainer.
@@ -704,6 +753,7 @@ The project is kept ready for donation from the first commit:
 | Hook adapters | Recorded stdin payloads per harness | Every PR |
 | Package detection | Unit tests with recorded API fixtures: nested packages, files outside any package, deleted files, fork heads, deleted forks, truncated trees | Every PR |
 | Package detection, live | One smoke test against a known multi-package PR with an expected package set | Every release |
+| ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
 | Skill triggering | `claude plugin eval` cases under `evals/`: a prompt per skill with a `tool_used: Skill` grader, and must-not-trigger prompts with `min: 0`, `max: 0` | Every release |
 | Skill effect | Paired runs with the skill on and off, on a small set of real tasks | Every release |
 | End to end | A scripted contribution to a throwaway fork | Every release |
@@ -718,6 +768,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - Gates never rewrite history or files silently; fixes are explicit commands.
 - Issue and PR text fetched from GitHub is untrusted input, and skills tell the agent to treat it as data, not instructions.
 - Package detection reads PR head content from contributor forks; it extracts only package names, feeds them into a command the user reviews, and never treats file contents as instructions.
+- The ABI status reader downloads report artifacts that a pull request's own build produced; it accepts only the known verdicts, flattens and caps the text, never sends the token to the artifact storage host, and the skills treat the report as data.
 - Submitting to GitHub is confirmed by the human through the harness's permission prompt, and a harness that cannot prompt gets a block instead, so a missing prompt never turns into an unconfirmed post.
 - Launching CI is privileged: the exact command is shown and confirmed every time, badges are opt-in, and a standing approval never crosses a session boundary.
 - The kit stores no credentials; tokens and ci.ros2.org access are ambient, the README lists the minimum token scopes, and skills must not echo or persist a token.
@@ -787,6 +838,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-11-28 | The single `agent_may_post` flag is replaced by `agent_submission` and `agent_discussion`, each `allow`, `confirm`, or `deny`; the old flag is still read, and an unknown value means `deny`. |
 | 2026-12-09 | Kilted Kaiju reached end of life on 2026-11-30; the active set is Humble, Jazzy, Lyrical, and Rolling. `policy/distributions.json` keeps every distribution with its `eol` date, and the CI matrix, the `backport` skill, and the gate compute the active set from the date, so an end of life needs no change to the file. |
 | 2026-12-09 | G8 stops work that targets an end-of-life distribution, at the creation of the branch and again at the pull request, because a hook is deterministic and costs no model tokens, and a skill instruction can be skipped. It blocks under `osra-ros2` and asks for confirmation under `app` and `generic-dco`, where a team may still maintain such a branch. |
+| 2026-12-09 | Binary compatibility is read from the repository's ABI check (`ros2-abi-action`) with `tools/abi_status.py` wherever the check exists; the model estimates only where it does not, and labels the estimate. The reader detects the check from the workflow files on the base branch instead of a list of repositories, and lives in `tools/` because it uses the GitHub API. |
 
 ### 16.2 Open
 
@@ -809,6 +861,8 @@ How the installed `ros-ci-for-pr` authenticates to Jenkins, and whether that wor
 - Organization PR and issue templates: <https://github.com/ros2/.github>
 - `ros-tooling/ros-github-scripts`, home of `ros-ci-for-pr`: <https://github.com/ros-tooling/ros-github-scripts>
 - ROS 2 CI server: <https://ci.ros2.org>
+- `ros2-abi-action`, the ABI compliance check for ROS 2 pull requests: <https://github.com/fujitatomoya/ros2-abi-action>
+- The ABI check workflows of `ros2/rclcpp`: <https://github.com/ros2/rclcpp/tree/rolling/.github/workflows>
 - Example multi-package PR for the package-detection smoke test: <https://github.com/ros2/demos/pull/806>
 - Adopt `AGENTS.md` org-wide: <https://github.com/ros2/ros2/issues/1887>
 - Closed `rclcpp` draft of `AGENTS.md`: <https://github.com/ros2/rclcpp/pull/3366>

@@ -24,7 +24,11 @@ python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" distributions
 A fix goes to every active distribution it applies to; a feature usually goes to none.
 Rules that limit a backport:
 
-- No API or ABI break on a released distribution; see the `api-abi-stability` skill.
+- No API or ABI break on a released distribution.
+  Read the ABI check of the merged `rolling` pull request instead of judging it yourself: `python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" ros2/<repo>#<n>`.
+  `compatible` or `additions-only` makes the change a candidate, and the check then labels the pull request `backport-<distro>`; the label is a hint for the maintainers, not a decision.
+  `incompatible` rules out a plain cherry-pick.
+  Without a check, the `api-abi-stability` skill says how to estimate, and the estimate is reported as one.
 - No new deprecations on a released distribution.
 - No new dependencies that are not released for that distribution.
 - The distro branch may lack code the fix relies on; then the backport is a separate change, not a cherry-pick.
@@ -59,3 +63,13 @@ Mention it to the human; posting it is their call and their action.
 
 A backport is tested on that distribution.
 Offer the `ci-trigger` skill with `--target <distro>` for the new PR.
+
+The backport PR gets its own ABI check, under the strict policy of a released distribution.
+The verdict on the `rolling` pull request was measured against `rolling`, so this one is the result that counts:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" ros2/<repo>#<backport-pr> --wait
+```
+
+Report it as the `api-abi-stability` skill describes.
+`incompatible` fails the check there, and the backport cannot merge as it is.

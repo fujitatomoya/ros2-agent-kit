@@ -42,3 +42,14 @@ One line per job: OS, result, duration, and the number of failed tests.
 Then the failing test names grouped by package, with the first error line each.
 Say whether the failures look related to the PR (tests in the touched packages) or known flaky (also failing on the nightly, see `buildfarm-triage`).
 Offer a re-run through `ci-trigger` only when the user asks or the failure is unrelated to the change, and let them confirm as always.
+
+## The ABI check
+
+The ABI compliance check runs on GitHub Actions, not on ci.ros2.org, in the repositories that have adopted it.
+Add one line for it to the report:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/tools/abi_status.py" ros2/<repo>#<n>
+```
+
+Give the state and the verdict as printed; the `api-abi-stability` skill explains them and how to wait for a run that is not finished.
