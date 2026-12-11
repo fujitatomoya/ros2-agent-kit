@@ -67,7 +67,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | Gate | When | Check | Result |
 | --- | --- | --- | --- |
 | G1 | The agent runs `git commit` | The author is the human contributor, not an agent identity; the DCO sign-off is present; hooks are not bypassed | Block |
-| G2 | The agent runs `git push` | Every commit since the merge base passes G1, and the evidence ledger holds a successful build and test for the current tree | Block |
+| G2 | The agent runs `git push` | Every commit since the merge base passes G1, and the evidence ledger holds a successful run for the current tree of each kind of evidence the repository can produce: a build and the tests for colcon packages | Block |
 | G3 | The agent runs `gh pr create`, `gh issue create`, any `gh` comment, review, edit, or merge command, or a mutating `gh api` call | Creating or changing a pull request or an issue runs only after you confirm the exact command; comments and reviews are not allowed for the agent | Confirm, or block for comments and reviews |
 | G4 | The agent writes `PR_BODY.md` or `ISSUE_BODY.md` | Every template section is present, the generative-AI disclosure is filled in, no placeholder is left; sections the human writes may stay empty in a draft | Block |
 | G5 | Session start | The active profile and ROS distribution are printed, with a warning when that distribution is past its end of life, and the local branches whose work is already merged are named | Inform |
@@ -89,11 +89,51 @@ An agent may only report a build, lint, or test result that it ran on the curren
 
 ```bash
 python3 gate/ros2-gate run -- colcon build --packages-select rclcpp
-python3 gate/ros2-gate run -- colcon test --packages-select rclcpp
+python3 gate/ros2-gate run -- colcon test --packages-select rclcpp --return-code-on-test-failure
 python3 gate/ros2-gate evidence
 ```
 
 `ROS2_GATE_PROFILE=osra-ros2` forces a profile.
+
+### How a repository is verified on this machine
+
+Nobody should have to tell the agent how to build and test, or where.
+`ros2-gate verify-plan` finds that out from the repository and from the machine.
+
+| It looks at | It reports |
+| --- | --- |
+| The files of the repository | The kind: colcon packages (`ament`), a Sphinx documentation tree such as `ros2/ros2_documentation` (`sphinx`), plain CMake (`cmake`), or Python without a build step (`python`); the packages the branch changes; the colcon workspace around the repository |
+| The host, a virtual environment in the repository, and each running docker or podman container that has the repository mounted | Which of them has the tools, and for a workspace that is already built, which one built it |
+| Both | The `ros2-gate run --` commands that record the evidence, written for the first ready environment |
+
+The output for a core repository in a source workspace that a container built, shortened:
+
+```text
+kind: ament (4 package.xml files)
+workspace: /home/you/ros2_ws (built for python3.14)
+G2 requires: build, test
+environments:
+  container ros2_dev (docker, image ros2_dev): ready  <- used below
+    - /home/you/ros2_ws is mounted at /root/ros2_ws
+    - python 3.14 matches the built workspace
+  host: not ready
+    - problem: python 3.12 here, but the workspace was built for python3.14, so another environment built it
+commands, in container ros2_dev:
+  build: python3 gate/ros2-gate run -- docker exec -w /root/ros2_ws ros2_dev colcon build --packages-select rclcpp
+  test: python3 gate/ros2-gate run -- docker exec -w /root/ros2_ws ros2_dev colcon test --packages-select rclcpp --return-code-on-test-failure
+```
+
+G2 requires only the evidence a repository can produce.
+That is a build and the tests for colcon packages and for `ros2_documentation`, where they are `make html` and `make test`, and the tests alone for a Python repository, which has no build step.
+A repository of a kind the gate does not know keeps the full rule of its profile, until it names its commands in a `.ros2-gate.json` that git tracks:
+
+```json
+{"verification": {"build": null, "test": ["./scripts/run_tests.sh"]}}
+```
+
+`null` says that a kind does not apply.
+The file counts only when it is tracked, so the declaration is reviewed like any other change and is not a way around the gate.
+`verify-plan` asks a container engine only when it is local, runs one read-only probe in each container that has the repository, and writes nothing.
 
 ## Install
 
@@ -155,6 +195,7 @@ Or without pre-commit: `python3 gate/ros2-gate install-hooks` writes `commit-msg
 ```bash
 python3 gate/ros2-gate profile                      # which rules apply here, and why
 python3 gate/ros2-gate doctor                       # prerequisites and setup hints
+python3 gate/ros2-gate verify-plan                  # how to build and test here: environments and commands
 python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format
 python3 gate/ros2-gate check-range                  # every commit since the merge base with rolling
 python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234

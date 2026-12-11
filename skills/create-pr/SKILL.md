@@ -48,14 +48,15 @@ python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-range --base origin/<bas
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" evidence
 ```
 
-If nothing is listed for the current tree, build and test first (`lint-and-test`):
+If nothing is listed for the current tree, ask the gate how this repository is verified on this machine, and run the commands it prints (`lint-and-test`):
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" run -- colcon build --packages-select <pkg>
-python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" run -- colcon test --packages-select <pkg>
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" verify-plan
 ```
 
-G2 requires this evidence at the push, and a failing test is fixed or reported, not left out.
+It finds the kind of repository and the environment that can build and test it, a container included, so do not ask the user for either before you have run it.
+G2 requires this evidence at the push: a build and the tests for colcon packages, and for another kind of repository what it can produce.
+A failing test is fixed or reported, not left out.
 
 ## 4. Write `.ros2-agent-kit/PR_BODY.md`
 

@@ -178,6 +178,7 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `check-issue-body` | Validate an issue body file against the chosen issue template |
 | `run -- <cmd>` | Run a build, lint, or test command and record the result in the evidence ledger |
 | `evidence` | Print the evidence that matches the current tree; `--prune` drops the entries that can never match again |
+| `verify-plan` | Say how the repository is verified on this machine: its kind, the evidence G2 requires, the environments that can run the commands, and the commands, see section 6.4 |
 | `check-claims` | Find verification claims in a message that have no matching evidence (G7) |
 | `lint-file` | Fast, advisory style check on edited files (G6) |
 | `check-target` | Say whether a branch belongs to a distribution that is past its end of life (G8) |
@@ -262,10 +263,52 @@ The ledger is `.ros2-agent-kit/evidence.jsonl` at the repository root, which the
 The tree hash covers `HEAD`, the diff of tracked files, and the contents of untracked files other than `build/`, `install/`, `log/`, and the ledger directory, so a build does not invalidate its own evidence.
 `ros2-gate evidence` prints only entries whose tree hash matches the current tree.
 Each entry is classified as build, test, or lint evidence from its command line; a `colcon test` run also counts as lint evidence because `ament_lint_auto` runs inside it.
+The classifier knows colcon, CMake, `make` by its targets, Sphinx, pytest, `unittest`, and the linters, including when the command runs through `docker exec` or `bash -c`.
 The PR packet lists those entries as facts, and the agent may not state any other verification.
 G7 enforces the last point on the agent's final message: a sentence such as "all tests pass" without a successful test entry for the current tree produces an advisory.
 The tree hash covers the commit, so an entry can only match while its commit is checked out.
 `ros2-gate evidence --prune` drops the entries whose commit is no longer the tip of a local branch, which is part of the cleanup of section 8.8.
+
+#### The verification plan
+
+An agent that has to be told how to build and test a repository, and in which container, stops and asks, or hands the push back to the human.
+`ros2-gate verify-plan` answers both questions from what is there, so the human does not have to.
+
+The first half reads the files of the repository and nothing else.
+It names the kind of repository and the commands that produce each kind of evidence.
+
+| Kind | Detected from | Build | Test |
+| --- | --- | --- | --- |
+| `ament` | A `package.xml` outside the documentation sources, found the way colcon finds packages: none inside another package, none under `COLCON_IGNORE` | `colcon build --packages-select` with the packages the branch changes, or all of them | `colcon test` with the same selection and `--return-code-on-test-failure` |
+| `sphinx` | A Sphinx `conf.py` at the root or under `source/`, as in `ros2/ros2_documentation`; a `package.xml` under the sources is an example for the reader | `make html` when the Makefile has it, else `python3 -m sphinx` | The `test` targets of the Makefile, and its `lint`, `spellcheck`, and `linkcheck` targets as lint |
+| `cmake` | A `CMakeLists.txt` at the root and no `package.xml` | `cmake --build` | `ctest`, when a test is registered |
+| `python` | Python project files or test modules | None | pytest when the project configures it, else `unittest discover` for each test directory |
+| `unknown` | None of these | None | None |
+
+For an `ament` repository the plan also finds the colcon workspace: the nearest directory above the repository that holds colcon output, never the home directory, and the repository root when nothing is built.
+From a built workspace it reads the Python version its packages were installed for and the underlays its `setup.bash` chains to.
+`colcon test` exits with 0 when a test fails, so the plan always adds `--return-code-on-test-failure`; an entry recorded without it proves that the tests ran, not that they passed.
+
+The second half inspects the machine and lives in its own module, because only `verify-plan` needs it.
+It looks at the host, at a virtual environment in the repository root, and at every running docker or podman container that has the repository or its workspace mounted.
+An environment is ready when it has the tools of the plan, and for a built workspace when it is the one that built it: the same Python version, and the underlays present.
+That rule is what picks the right container among several that mount the same workspace, for example a Rolling source build next to a Jazzy image.
+The commands are printed for the first ready environment as complete `ros2-gate run --` lines, with the `docker exec`, the working directory, and the `source` steps in place, and `--environment` picks another one.
+The inspection asks a container engine only when its endpoint is local, runs one read-only probe in each container that has the repository, and writes nothing.
+
+G2 requires the evidence the profile asks for and the repository can produce, see section 7.2.
+The workflow files of the repository are scanned for `run:` lines that build, test, or lint, and those are printed as hints only.
+They never become commands of the plan, because a workflow may also deploy or publish.
+
+A repository states its own commands in `.ros2-gate.json` at its root, which wins over the detection:
+
+```json
+{"verification": {"build": null, "test": ["./scripts/run_tests.sh"], "lint": ["make lint"]}}
+```
+
+A kind maps to the commands that provide it, and `null` or an empty list says that the kind does not apply.
+A recorded command that contains a declared command counts as that kind of evidence.
+The file is read only when git tracks it, so the declaration is reviewed with the repository and cannot be written on the side to pass the gate.
 
 ### 6.5 Templates are read, not vendored
 
@@ -369,7 +412,7 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 | ID | Trigger | Check | Default |
 | --- | --- | --- | --- |
 | G1 | `git commit` | Sign-off present and equal to the commit author; author is not an agent identity; `--no-verify` is rejected; `Assisted-by` format when the trailer is present | Block |
-| G2 | `git push` | `check-range` passes; evidence exists for the current tree | Block |
+| G2 | `git push` | `check-range` passes; the evidence that the repository can produce exists for the current tree | Block |
 | G3 | `gh pr create`, `gh issue create`, any `gh` comment, review, edit, close, or merge command, and any mutating `gh api` call | A submission, meaning a command that creates or changes a pull request or an issue, runs only after the human confirms it; a comment or a review is not allowed for the agent | Confirm for a submission, block for a comment or a review |
 | G4 | `PR_BODY.md` or `ISSUE_BODY.md` written | Template sections present; description and disclosure filled; no placeholder left; `Fixes #` present when an issue exists | Block |
 | G5 | Session start | Print the active profile and distribution in a few lines, with a warning when `ROS_DISTRO` is past its end of life; name the local branches whose work is already in a base branch, see section 8.8 | Inform |
@@ -378,6 +421,11 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 | G8 | `git switch -c`, `git checkout -b`, `git worktree add -b`, or `git branch` creating a branch, and `gh pr create` or `gh pr edit` with a base | The start point or the base is the branch of a distribution whose `eol` date in `policy/distributions.json` has passed | Block under `osra-ros2`, confirm under `app` and `generic-dco` |
 
 G2 skips the range check when no base branch can be determined and allows `--dry-run` and branch deletions.
+It requires the kinds of evidence that the profile asks for and that the verification plan of section 6.4 has a command for.
+A colcon package and `ros2_documentation` need a build and a test, and a Python repository needs its tests only, because a build that does not exist cannot be recorded honestly.
+A kind that the repository declares as not applicable is not required, and a repository without any known command keeps the full rule of the profile, so an unknown repository is never waved through.
+The message of a block names `ros2-gate verify-plan` first and then the commands of this repository, because a harness shows only the start of a long reason.
+G2 reads the files of the repository only; it never asks a container engine, so it stays as fast as the other gates.
 G6 and G7 return `additionalContext` to the agent and never block; G7 stays quiet when the harness reports that a stop hook is already active, to avoid loops.
 
 G8 exists to save the work.
@@ -849,6 +897,8 @@ The project is kept ready for donation from the first commit:
 | --- | --- | --- |
 | Gate engine | Unit tests with fixture commits, PR bodies, and issue bodies | Every PR |
 | Hook adapters | Recorded stdin payloads per harness | Every PR |
+| Verification plan | Unit tests with a fixture repository of every kind, including the layout of `ros2_documentation`, and a container engine replaced by canned answers | Every PR |
+| Verification plan, live | `evals/verify_plan_check.py` on real checkouts of the maintainer's machine, a core repository in a workspace and `ros2_documentation`; with `--run` it builds and tests and expects G2 to be satisfied | Every release |
 | Package detection | Unit tests with recorded API fixtures: nested packages, files outside any package, deleted files, fork heads, deleted forks, truncated trees | Every PR |
 | Package detection, live | One smoke test against a known multi-package PR with an expected package set | Every release |
 | ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
@@ -875,6 +925,8 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - The kit stores no credentials; tokens and ci.ros2.org access are ambient, the README lists the minimum token scopes, and skills must not echo or persist a token.
 - Releases are tagged and signed, and Codex users re-review hooks on each update by design.
 - The evidence ledger stays local and is never uploaded.
+- The verification plan reads repository files as data: a package name must match a fixed pattern before it reaches a command line, every printed command is shell-quoted, and commands found in workflow files are shown as hints and never run or proposed for running.
+- The environment inspection asks a container engine only when its endpoint is local, and runs one fixed, read-only probe in a container that already has the repository mounted.
 
 ## 14. Roadmap
 
@@ -945,6 +997,11 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-09 | `ci-trigger` proposes `ros-ci-for-pr -c` whenever it starts a build, and one confirmation covers the launch and the badge comment, replacing "badges only when asked"; a maintainer should not have to paste the badges by hand. G3 gets no exception: a comment posted afterwards through `gh` still follows `agent_discussion`. |
 | 2026-12-09 | The source watch follows a docs.ros.org page through its reStructuredText source in `ros2/ros2_documentation`, by blob SHA, because the text hash of a rendered page also changes with the site navigation and the version list, which raised a false alert when Kilted reached end of life. |
 | 2026-12-11 | Cleanup after a merge is in scope: G5 names the local branches whose work is already in a base branch, from local refs only; `tools/pr_cleanup.py` asks GitHub and prints a plan; the `pr-cleanup` skill runs it after one confirmation. Nothing is removed automatically, a branch goes only when no commit can be lost, and deleting the branch on the fork is a separate, optional choice. |
+| 2026-12-11 | G2 requires the evidence that the profile asks for and that the repository can produce, found by a verification plan that reads the repository's files. Before, it required a build and a test from a fixed list of commands, which an agent could not satisfy in a repository without a colcon, CMake, or make build, such as this one, without recording a build that is none. |
+| 2026-12-11 | `ros2-gate verify-plan` inspects the host, a virtual environment in the repository, and the running containers, and prints the evidence commands for the first ready one, so the human does not have to say how and where to build and test. For a built workspace, ready means the environment that built it, by the Python version of its install tree and the underlays in its `setup.bash`. |
+| 2026-12-11 | The environment inspection is part of the gate engine, not of `tools/`, because it talks to a local container engine through its socket and makes no network call; an engine whose endpoint is on another host is not asked. |
+| 2026-12-11 | A repository names its own verification commands in a tracked `.ros2-gate.json`. An untracked file is ignored, so the declaration is the repository's and the human's decision. Commands found in CI workflow files are shown as hints and never adopted, because a workflow may also deploy. |
+| 2026-12-11 | A documentation tree wins over a `package.xml` inside its sources, found when `ros2_documentation` was first read as a colcon repository because its tutorials ship example packages. |
 
 ### 16.2 Open
 

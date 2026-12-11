@@ -27,7 +27,7 @@ The human writes the description, and the pull request is opened only after they
   ```
 
   Only entries printed here may be listed.
-  If nothing is listed, run the build and tests through `ros2-gate run -- ...` first, or write "none" and tell the user.
+  If nothing is listed, run `ros2-gate verify-plan` and then the `ros2-gate run -- ...` commands it prints for this machine, or write "none" and tell the user.
 - Which packages the branch touches: `python3 tools/detect_packages.py --local`.
 
 ## 2. Get the template

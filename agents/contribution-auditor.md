@@ -12,7 +12,7 @@ Steps:
 
 1. `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" profile --short` for the rules that apply.
 2. `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-range` for every commit since the merge base: sign-off matching the author, no agent identity, `Assisted-by` format.
-3. `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" evidence` for build and test runs on the current tree; note what is missing.
+3. `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" evidence` for build and test runs on the current tree, and `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" verify-plan` for the kinds of evidence G2 requires in this repository; note what is missing and quote the commands that would provide it, without running them.
 4. `git diff --name-only $(git merge-base upstream/rolling HEAD 2>/dev/null || git merge-base origin/rolling HEAD)` and `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" lint-file <files>` on the changed files.
 5. Read the diff for the mainline rules a linter cannot see: one change per PR, file moves in their own commit, tests added with the code, docs updated when behavior changed, no new API on a released branch, no new dependency without a `package.xml` entry.
 
