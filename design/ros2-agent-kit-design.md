@@ -177,11 +177,12 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `check-pr-body` | Validate a PR body file against the target repository's template |
 | `check-issue-body` | Validate an issue body file against the chosen issue template |
 | `run -- <cmd>` | Run a build, lint, or test command and record the result in the evidence ledger |
-| `evidence` | Print the evidence that matches the current tree |
+| `evidence` | Print the evidence that matches the current tree; `--prune` drops the entries that can never match again |
 | `check-claims` | Find verification claims in a message that have no matching evidence (G7) |
 | `lint-file` | Fast, advisory style check on edited files (G6) |
 | `check-target` | Say whether a branch belongs to a distribution that is past its end of life (G8) |
 | `distributions` | List the distributions of `policy/distributions.json` as active or end of life |
+| `merged-branches` | List the local branches whose work is already in a base branch, from the local refs alone (G5, section 8.8) |
 | `guard` | Decide whether a shell command is allowed, blocked, or needs the human's confirmation under the active profile |
 | `doctor` | Report the prerequisites of the kit in this environment: identity, profile, templates, tools, token |
 | `install-hooks` | Write `commit-msg` and `pre-push` git hooks that call the gate, for contributors without pre-commit |
@@ -263,6 +264,8 @@ The tree hash covers `HEAD`, the diff of tracked files, and the contents of untr
 Each entry is classified as build, test, or lint evidence from its command line; a `colcon test` run also counts as lint evidence because `ament_lint_auto` runs inside it.
 The PR packet lists those entries as facts, and the agent may not state any other verification.
 G7 enforces the last point on the agent's final message: a sentence such as "all tests pass" without a successful test entry for the current tree produces an advisory.
+The tree hash covers the commit, so an entry can only match while its commit is checked out.
+`ros2-gate evidence --prune` drops the entries whose commit is no longer the tip of a local branch, which is part of the cleanup of section 8.8.
 
 ### 6.5 Templates are read, not vendored
 
@@ -283,6 +286,8 @@ The first helper is `fetch_templates.py`, which caches an organization's default
 The second is `detect_packages.py`, described in section 8.6.
 It has a local mode that reads `git diff` against the merge base and walks the working tree for `package.xml`, so contribution skills can use it without any network access.
 The third is `abi_status.py`, which reads the verdict of a pull request's ABI compliance check and is described in section 8.7.
+The fourth is `pr_cleanup.py`, which asks GitHub whether the pull requests of the local branches were merged and prints the cleanup plan of section 8.8.
+It imports the gate's offline detection, so the dependency points from `tools/` to the gate and never back.
 
 ## 7. Components
 
@@ -351,11 +356,13 @@ Each application skill opens with the command that performs that check, and mark
 | `issue-review` | Read-only analysis of one issue: facts, supported distribution, duplicates and merged fixes, a reproduction recorded as evidence, the code involved, a verdict | M5 |
 | `build-fix` | Find the first real error of a failing `colcon build`, classify it by stage, apply the smallest fix, and rebuild the package and its dependents as evidence | M5 |
 | `create-pr` | Pull request for a repository outside the `osra-ros2` profile: branch and evidence checks, the repository's template in a local file, push and create after confirmation; hands over to `pr-prepare` under `osra-ros2` | M5 |
+| `pr-cleanup` | After the merge: the plan of `tools/pr_cleanup.py` for the branch, its worktree, the branch on the fork, the build output, the packet, and stale evidence, run after one confirmation, see section 8.8 | M5 |
 
 These are the everyday tasks that every developer asks an agent for, and a general kit answers them without the ROS 2 rules.
 Each one holds only the ROS 2 part of the task and points to the code-rule and application skills for the detail, so no rule is written twice.
 They keep the authorship boundary of section 8.1: `code-review` and `issue-review` produce findings for the human and never post, and `create-pr` drafts a description only where the profile sets `pr_description` to `any`.
 They differ from their neighbors by scope: `maintainer-triage` gives a table across a backlog and a process checklist, `issue-report` files a new issue, `lint-and-test` says how to build and test, and `pr-prepare` serves the mainline.
+`pr-cleanup` closes the loop that `create-pr` and `pr-prepare` open, and it serves every profile, because nothing in it is posted.
 
 ### 7.2 Gates
 
@@ -365,7 +372,7 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 | G2 | `git push` | `check-range` passes; evidence exists for the current tree | Block |
 | G3 | `gh pr create`, `gh issue create`, any `gh` comment, review, edit, close, or merge command, and any mutating `gh api` call | A submission, meaning a command that creates or changes a pull request or an issue, runs only after the human confirms it; a comment or a review is not allowed for the agent | Confirm for a submission, block for a comment or a review |
 | G4 | `PR_BODY.md` or `ISSUE_BODY.md` written | Template sections present; description and disclosure filled; no placeholder left; `Fixes #` present when an issue exists | Block |
-| G5 | Session start | Print the active profile and distribution in a few lines, with a warning when `ROS_DISTRO` is past its end of life | Inform |
+| G5 | Session start | Print the active profile and distribution in a few lines, with a warning when `ROS_DISTRO` is past its end of life; name the local branches whose work is already in a base branch, see section 8.8 | Inform |
 | G6 | Source file edited | The ament linter for the file type when installed, else 100 columns, tabs, one sentence per line | Advise |
 | G7 | End of turn | Verification claims in the final message without matching evidence | Advise |
 | G8 | `git switch -c`, `git checkout -b`, `git worktree add -b`, or `git branch` creating a branch, and `gh pr create` or `gh pr edit` with a base | The start point or the base is the branch of a distribution whose `eol` date in `policy/distributions.json` has passed | Block under `osra-ros2`, confirm under `app` and `generic-dco` |
@@ -423,6 +430,7 @@ Both are Markdown files with `name`, `description`, and `tools` front matter, li
 | Replies on GitHub, Discourse, Zulip | Help the human understand the comment | Draft or post the reply, even with confirmation |
 | Review findings and issue analysis | Report them to the human with file, line, and evidence | Post them as a review or a comment, or write the comment text |
 | CI jobs on ci.ros2.org | Detect packages, compose the command with the badge comment, run it after one confirmation that covers both | Launch without confirmation, post the badge comment without it, or add words of its own to the comment |
+| Cleanup after a merge | Run the commands `pr_cleanup.py` printed, after one confirmation | Remove a branch the plan keeps, add or change a command, or delete the branch on the fork without the human choosing that step |
 
 ### 8.2 PR packet
 
@@ -588,6 +596,68 @@ A user without ci.ros2.org access still gets package detection and the composed 
 Re-runs are common, for example "same but on rolling" or "add rcl_action to the test set".
 The skill reuses the previous command from the conversation, applies the delta, and goes through confirmation again.
 
+### 8.8 After the merge
+
+A merged pull request leaves things behind in the contributor's clone: the topic branch, sometimes a worktree and a branch on the fork, colcon output built from the topic branch, the PR packet, and evidence for commits that no longer matter.
+Nobody removes them, so branches pile up, and a later build can pick up files that an old branch installed.
+The kit opens this loop with `create-pr` and `pr-prepare`, so it also closes it.
+
+The work is split the way the kit splits everything else.
+What the local repository can answer is in the gate, what only GitHub can answer is in `tools/`, and what changes anything is a command the human confirms.
+
+**Noticing.**
+`ros2_gate.merged` lists the local topic branches and compares each with the long-lived branches: the profile's target, every distribution, the default branch of each remote, and the usual names such as `main`.
+A branch is merged when its commits are in a base (merge commit or fast-forward), when `git cherry` finds the patch of every commit there (rebase merge), or when its combined change against the merge base has the same patch id as one commit of the base (squash merge).
+The squash form matters most, because squash merges are common on GitHub and `git branch --merged` cannot see them.
+The comparison reads objects and refs only; it creates no temporary commit.
+A branch that was created and never moved is not reported, so the branch for the next task is left alone.
+A branch whose remote branch is gone while its commits are in no base is reported separately, because that is a merge the patches cannot show or a pull request that was closed.
+G5 adds one sentence with these branches to the session-start line and points to the `pr-cleanup` skill.
+The hook looks at the 20 most recent branches and stops after 2.5 seconds, and it knows only what the last `git fetch` brought.
+`ros2-gate merged-branches` prints the same list on demand.
+
+**Deciding.**
+`tools/pr_cleanup.py` looks up the pull request of every local topic branch by its head, in the repository of each remote and in the parent of a fork, read-only.
+It checks every answer against the branch it asked for, because GitHub ignores a head filter it cannot parse and then lists every pull request.
+A branch is removed only when no commit can be lost:
+
+| Situation | Decision |
+| --- | --- |
+| The pull request is merged, and the branch tip is its head commit or an ancestor of it | Remove |
+| The pull request is merged, and the local refs show the work in a base | Remove |
+| No pull request, or one closed without a merge, and the local refs show the work in a base | Remove |
+| The pull request is merged, and the branch holds commits that were not part of it | Keep |
+| The pull request is open, or closed without a merge with commits that exist only on the branch | Keep |
+| The branch is checked out with uncommitted changes, or its worktree holds changes or untracked files | Keep |
+
+When GitHub cannot be asked, the decision rests on the local refs alone and the output says so.
+
+**Removing.**
+The script prints a plan and runs nothing, following the rule that the kit never changes files or history silently.
+The plan is ordered: switch to the base branch and fast-forward it, remove clean worktrees, delete the branches, delete the branch on the fork, remove the build output, remove the packet, and prune the evidence ledger.
+`git branch -d` is used where git itself can see the merge, and `-D` only for a squash or a rebase, with the commit that restores the branch in the reason.
+Deleting the branch on the fork is the one step that changes GitHub; it is marked, optional, and offered only when the remote branch still points at the merged commit and has no long-lived name.
+Build output is removed only where colcon's own marker files identify it, and only when the worktree ends on a base branch with nothing in progress: `build/`, `install/`, and `log/` as a whole when they are inside the repository, and the build and install directories of the packages the merged pull requests changed when the workspace is above it.
+The packet goes only when it is older than the merge and no local branch holds unsubmitted work.
+Stashes made on a removed branch are reported and kept.
+The `pr-cleanup` skill shows the plan, asks once, with the remote step as a choice of its own, and runs the printed commands in order.
+
+**Waiting.**
+`pr_cleanup.py --wait` polls one pull request until it is merged or closed, like `abi_status.py --wait`.
+An agent starts it in the background while the session goes on and is told when to clean up.
+A merge that happens after the session ended is caught by the session-start line of the next one, after a fetch.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| A hook that deletes merged branches by itself | Gates never change files or history silently, and a deletion is the human's to confirm |
+| Asking GitHub from the session-start hook | The gate engine makes no network calls, and a hook must not wait on one |
+| `git branch --merged` alone | It misses squash and rebase merges |
+| A new gate on `git branch -D` | git already refuses `-d` for unmerged work, the plan names the commit that restores a branch, and gates stay narrow |
+| A hook after every shell command to catch a fetch or a merge | It doubles the hook cost of every command for a rare event; the skills that end at a merge point to `pr-cleanup` instead |
+| A local record of the pull requests opened from the clone | GitHub finds the pull request by its head branch, so there is no state to keep and none to go stale |
+
 ## 9. Multi-harness packaging
 
 ### 9.1 Capability matrix
@@ -625,7 +695,8 @@ ros2-agent-kit/
 │   └── tests/                   # unit tests plus recorded hook payloads and template fixtures
 ├── tools/
 │   ├── fetch_templates.py       # caches an org's default templates for the gate
-│   └── detect_packages.py       # GitHub API helpers, read-only, network allowed
+│   ├── detect_packages.py       # GitHub API helpers, read-only, network allowed
+│   └── pr_cleanup.py            # what merged pull requests left behind, and the plan to remove it
 ├── adapters/
 │   ├── claude_codex_hook.py     # stdin JSON -> ros2-gate; shared by Claude Code and Codex
 │   └── gemini_hook.py           # M1
@@ -781,6 +852,8 @@ The project is kept ready for donation from the first commit:
 | Package detection | Unit tests with recorded API fixtures: nested packages, files outside any package, deleted files, fork heads, deleted forks, truncated trees | Every PR |
 | Package detection, live | One smoke test against a known multi-package PR with an expected package set | Every release |
 | ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
+| Merged branches | Unit tests with temporary repositories: merge commit, squash, rebase, a squash of other content, a new branch without commits, a gone remote branch, long-lived names, a backport branch, worktrees, the time budget | Every PR |
+| Cleanup plan | Unit tests with temporary repositories and recorded API shapes, running the printed local commands: every decision of section 8.8, a fork's parent, answers for other branches, a failing API, worktrees, colcon output inside and above the repository, the packet, the ledger, waiting and its timeout | Every PR |
 | Skill triggering | `claude plugin eval` cases under `evals/`: a prompt per skill with a `tool_used: Skill` grader, and must-not-trigger prompts with `min: 0`, `max: 0` | Every release |
 | Skill effect | Paired runs with the skill on and off, on a small set of real tasks | Every release |
 | End to end | A scripted contribution to a throwaway fork | Every release |
@@ -796,6 +869,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - Issue and PR text fetched from GitHub is untrusted input, and skills tell the agent to treat it as data, not instructions.
 - Package detection reads PR head content from contributor forks; it extracts only package names, feeds them into a command the user reviews, and never treats file contents as instructions.
 - The ABI status reader downloads report artifacts that a pull request's own build produced; it accepts only the known verdicts, flattens and caps the text, never sends the token to the artifact storage host, and the skills treat the report as data.
+- The cleanup script prints commands and runs none; it quotes every name for the shell, removes build output only where colcon's marker files are present, and treats pull request titles as data.
 - Submitting to GitHub is confirmed by the human through the harness's permission prompt, and a harness that cannot prompt gets a block instead, so a missing prompt never turns into an unconfirmed post.
 - Launching CI is privileged: the exact command is shown and confirmed every time, badges are opt-in, and a standing approval never crosses a session boundary.
 - The kit stores no credentials; tokens and ci.ros2.org access are ambient, the README lists the minimum token scopes, and skills must not echo or persist a token.
@@ -811,7 +885,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | M2 | Code-rule skills, evidence ledger with G2, review and backport skills, evaluation harness | Lint and test evidence enforced before push |
 | M3 | Application development skills, distribution matrix in CI | A new package built and tested on every active distribution |
 | M4 | Maintainer skills: `maintainer-triage`, `ci-status`, `buildfarm-triage`, `rosdistro-release`, `contribution-report`; review whether to open the project to other owners | Decision recorded in this document |
-| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr` | A trigger evaluation for each skill |
+| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup` | A trigger evaluation for each skill |
 | Later | Propose donation to the ROS 2 mainline | Accepted by the PMC |
 
 ## 15. Risks
@@ -870,6 +944,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-09 | Developer workflow skills with general names, `code-review`, `code-tour`, `issue-review`, `build-fix`, and `create-pr`, are in scope because users and developers expect them; non-goal 4 is narrowed to skills without ROS 2 content. `code-review` and `issue-review` are read-only and never post, and `create-pr` serves repositories outside `osra-ros2` and hands over to `pr-prepare` inside it. |
 | 2026-12-09 | `ci-trigger` proposes `ros-ci-for-pr -c` whenever it starts a build, and one confirmation covers the launch and the badge comment, replacing "badges only when asked"; a maintainer should not have to paste the badges by hand. G3 gets no exception: a comment posted afterwards through `gh` still follows `agent_discussion`. |
 | 2026-12-09 | The source watch follows a docs.ros.org page through its reStructuredText source in `ros2/ros2_documentation`, by blob SHA, because the text hash of a rendered page also changes with the site navigation and the version list, which raised a false alert when Kilted reached end of life. |
+| 2026-12-11 | Cleanup after a merge is in scope: G5 names the local branches whose work is already in a base branch, from local refs only; `tools/pr_cleanup.py` asks GitHub and prints a plan; the `pr-cleanup` skill runs it after one confirmation. Nothing is removed automatically, a branch goes only when no commit can be lost, and deleting the branch on the fork is a separate, optional choice. |
 
 ### 16.2 Open
 

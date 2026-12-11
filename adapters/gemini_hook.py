@@ -18,7 +18,8 @@
 Gemini reads the hook payload as JSON on stdin and expects a single JSON object
 on stdout; plain text must go to stderr. Events handled:
 
-  SessionStart -> G5, additionalContext with the active profile
+  SessionStart -> G5, additionalContext with the active profile and the local branches that
+                  are left over from merged work
   BeforeTool   -> G1, G2, G3 and G8 on run_shell_command, decision deny with the reason;
                   a command that needs the human's confirmation is denied too, with the
                   command for the human to run
@@ -34,7 +35,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'gate'))
 
-from ros2_gate import distros, guard, profile as profile_mod  # noqa: E402
+from ros2_gate import distros, guard, merged, profile as profile_mod  # noqa: E402
 
 sys.path.insert(0, HERE)
 from claude_codex_hook import check_body_file  # noqa: E402
@@ -62,6 +63,9 @@ def main() -> int:
     try:
         if event == 'SessionStart':
             line = f'ros2-agent-kit: {prof.summary()}{distros.env_note()}'
+            note = merged.session_note(prof, cwd)
+            if note:
+                line += '.' + note
             return emit({'hookSpecificOutput': {'hookEventName': 'SessionStart',
                                                 'additionalContext': line}})
         if event == 'BeforeTool':

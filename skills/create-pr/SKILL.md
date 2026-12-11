@@ -100,3 +100,4 @@ gh pr create --repo <owner>/<repo> --base <base> --head <topic> --title "<title>
 
 Print the pull request URL and check the first CI result with `gh pr checks <n>`.
 A red check is yours to investigate (`build-fix`, `lint-and-test`); the replies to reviewers are the human's, see `review-respond`.
+Once the pull request is merged, `pr-cleanup` removes the branch and the build output it left, after the human confirms the plan.
