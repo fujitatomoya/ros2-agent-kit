@@ -598,7 +598,7 @@ The skill reuses the previous command from the conversation, applies the delta, 
 | Manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json`, the compatibility form; a root `plugin.json` is the portable form | `gemini-extension.json`, generated |
 | Catalog | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json`, entries carry `policy` and `category` | Install from the git URL with `--ref gemini` |
 | Skills | `skills/<name>/SKILL.md` | `skills/<name>/SKILL.md` | `skills/<name>/SKILL.md` |
-| Always-on context | Session-start hook; repository `CLAUDE.md` importing `AGENTS.md` | `AGENTS.md` | `GEMINI.md` or `contextFileName` |
+| Always-on context | Session-start hook; repository `.claude/CLAUDE.md` importing `AGENTS.md` | `AGENTS.md` | `GEMINI.md` or `contextFileName` |
 | Commands | Skills, invoked directly | Skills, invoked directly | `commands/*.toml` |
 | Hook file | `hooks/hooks.json`, always merged with any manifest-declared file | `hooks/hooks.json` | `hooks/hooks.json`, fixed, no manifest override |
 | Tool hook event | `PreToolUse`, matcher `Bash` | `PreToolUse`, matcher `Bash` | `BeforeTool`, matcher `run_shell_command` |
@@ -646,8 +646,8 @@ ros2-agent-kit/
 ├── .claude-plugin/              # plugin.json, marketplace.json
 ├── .codex-plugin/               # plugin.json, Codex compatibility manifest
 ├── .agents/plugins/             # marketplace.json for Codex
+├── .claude/CLAUDE.md            # imports AGENTS.md; kept out of the plugin root, which does not load it
 ├── AGENTS.md                    # this repository's own rules
-├── CLAUDE.md                    # imports AGENTS.md
 ├── GEMINI.md                    # imports AGENTS.md
 └── CODEOWNERS
 ```
