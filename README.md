@@ -1,0 +1,309 @@
+<img src="assets/icon.svg" alt="ros2-agent-kit icon" width="96" align="right">
+
+# ros2-agent-kit
+
+`ros2-agent-kit` is a set of agent skills, hooks, and checks dedicated to ROS 2 development.
+It targets Claude Code, Codex, and Gemini CLI from one source tree.
+It covers three jobs: building ROS 2 applications, contributing issues and pull requests to the ROS 2 mainline, and recurring maintainer work such as launching CI on ci.ros2.org.
+
+Its distinguishing feature is contribution compliance.
+It encodes the DCO sign-off, the OSRF generative-tools policy, and the upstream PR and issue templates as machine-checkable rules, and enforces them before anything reaches a maintainer.
+
+This is a personal project of a ROS 2 maintainer.
+It is not an official ROS project.
+The full design, including the roadmap, is in [design/ros2-agent-kit-design.md](design/ros2-agent-kit-design.md).
+
+## How it works for you
+
+You install the plugin, start your agent in a ROS 2 repository, and ask in plain words.
+A skill loads when your request matches it, and a gate steps in where a program can check a rule.
+
+![Four steps of a contribution, without and with the kit](presentation/images/before-after.svg)
+
+| You say | Skill that loads | What you get |
+| --- | --- | --- |
+| "Create a C++ package with a talker node" | `workspace-and-packages` | A conventional package, built and linted |
+| "colcon build fails, fix it" | `build-fix` | The first real error and the smallest fix |
+| "Fix issue #1234 in rclcpp" | `contribute-preflight` | The issue checked, and a branch from `rolling` |
+| "Commit this" | `commit` | Your name, your sign-off, an `Assisted-by` trailer |
+| "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
+| "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
+| "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
+| "My PR was merged, clean up" | `pr-cleanup` | The merged branches and the build output they left, removed after you confirm |
+
+There is no command to remember, and in Claude Code you can also call a skill by name, such as `/ros2:code-review`.
+During a session the gates answer with messages like these:
+
+![Four moments of a session and the message the kit prints at each one](presentation/images/session.svg)
+
+The session is shown for the `osra-ros2` profile in Claude Code; Codex and Gemini CLI block step 4 and give you the command to run.
+
+The overview deck tells the whole story in 20 slides: [open the rendered slides](https://raw.githack.com/fujitatomoya/ros2-agent-kit/main/presentation/overview.html) in a browser.
+
+## Why this exists
+
+- **Common, consistent skills:** one shared set of agent skills helps developers and users make ROS 2 better.
+- **Maintained by people who know the core:** scattered skill packs are not well maintained, so these skills are kept by a maintainer of the ROS 2 core.
+- **No reinventing the wheel:** nobody has to write the same ROS 2 skills and rules again and again.
+- **AI guidelines built in:** the ROS guidelines for AI-assisted contributions are implemented in the skills and plugins.
+- **More useful tools:** developers and maintainers get more tools for their everyday ROS 2 work.
+
+## What is in the box
+
+| Part | Content |
+| --- | --- |
+| Policy | Profiles in `policy/`, selected by the git remote: `osra-ros2` for `github.com/ros2/*`, `generic-dco` for other DCO projects, `app` for your own code |
+| Gate engine | `ros2-gate`: the checks behind every hook, git hook, and CI job |
+| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
+| Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
+| Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool |
+| Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
+| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/pr_cleanup.py` finds what merged pull requests left in the clone and prints the plan to remove it; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
+
+## What the gates do
+
+![Eight steps of a contribution and the gate at each one](presentation/images/workflow-gates.svg)
+
+| Gate | When | Check | Result |
+| --- | --- | --- | --- |
+| G1 | The agent runs `git commit` | The author is the human contributor, not an agent identity; the DCO sign-off is present; hooks are not bypassed | Block |
+| G2 | The agent runs `git push` | Every commit since the merge base passes G1, and the evidence ledger holds a successful run for the current tree of each kind of evidence the repository can produce: a build and the tests for colcon packages | Block |
+| G3 | The agent runs `gh pr create`, `gh issue create`, any `gh` comment, review, edit, or merge command, or a mutating `gh api` call | Creating or changing a pull request or an issue runs only after you confirm the exact command; comments and reviews are not allowed for the agent | Confirm, or block for comments and reviews |
+| G4 | The agent writes `PR_BODY.md` or `ISSUE_BODY.md` | Every template section is present, the generative-AI disclosure is filled in, no placeholder is left; sections the human writes may stay empty in a draft | Block |
+| G5 | Session start | The active profile and ROS distribution are printed, with a warning when that distribution is past its end of life, and the local branches whose work is already merged are named | Inform |
+| G6 | The agent edits a C++, Python, CMake, XML, or documentation file | The ament linter for that file type when installed, otherwise 100 columns, tabs, one sentence per line | Advise |
+| G7 | The agent ends its turn | A claim such as "all tests pass" without a matching successful entry in the evidence ledger | Advise |
+| G8 | The agent creates a branch from, or opens a pull request against, the branch of a ROS 2 distribution that is past its end of life | The `eol` date of that distribution in `policy/distributions.json` has passed; the message gives the date and the active distributions, so the work stops before it starts | Block |
+
+G3 follows the OSRF policy: you write the description and the replies, and you stay responsible for what is submitted.
+It confirms through the harness's own permission prompt, which today only Claude Code can show from a hook.
+In Codex, Gemini CLI, and Claude Code's bypass-permissions mode it blocks the command and gives it to you to run, so nothing is submitted unconfirmed.
+The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post, and G8 asks you to confirm instead of blocking.
+G8 only looks at commands that start work: checking out or comparing an end-of-life branch stays allowed.
+
+## Evidence ledger
+
+An agent may only report a build, lint, or test result that it ran on the current tree.
+`ros2-gate run -- <command>` runs the command and records it with the exit code, the commit, and a hash of the working tree in `.ros2-agent-kit/evidence.jsonl`, which the kit excludes from git.
+`ros2-gate evidence` prints the entries that match the current tree; the PR packet quotes them and G2 requires them.
+
+```bash
+python3 gate/ros2-gate run -- colcon build --packages-select rclcpp
+python3 gate/ros2-gate run -- colcon test --packages-select rclcpp --return-code-on-test-failure
+python3 gate/ros2-gate evidence
+```
+
+`ROS2_GATE_PROFILE=osra-ros2` forces a profile.
+
+### How a repository is verified on this machine
+
+Nobody should have to tell the agent how to build and test, or where.
+`ros2-gate verify-plan` finds that out from the repository and from the machine.
+
+| It looks at | It reports |
+| --- | --- |
+| The files of the repository | The kind: colcon packages (`ament`), a Sphinx documentation tree such as `ros2/ros2_documentation` (`sphinx`), plain CMake (`cmake`), or Python without a build step (`python`); the packages the branch changes; the colcon workspace around the repository |
+| The host, a virtual environment in the repository, and each running docker or podman container that has the repository mounted | Which of them has the tools, and for a workspace that is already built, which one built it |
+| Both | The `ros2-gate run --` commands that record the evidence, written for the first ready environment |
+
+The output for a core repository in a source workspace that a container built, shortened:
+
+```text
+kind: ament (4 package.xml files)
+workspace: /home/you/ros2_ws (built for python3.14)
+G2 requires: build, test
+environments:
+  container ros2_dev (docker, image ros2_dev): ready  <- used below
+    - /home/you/ros2_ws is mounted at /root/ros2_ws
+    - python 3.14 matches the built workspace
+  host: not ready
+    - problem: python 3.12 here, but the workspace was built for python3.14, so another environment built it
+commands, in container ros2_dev:
+  build: python3 gate/ros2-gate run -- docker exec -w /root/ros2_ws ros2_dev colcon build --packages-select rclcpp
+  test: python3 gate/ros2-gate run -- docker exec -w /root/ros2_ws ros2_dev colcon test --packages-select rclcpp --return-code-on-test-failure
+```
+
+G2 requires only the evidence a repository can produce.
+That is a build and the tests for colcon packages and for `ros2_documentation`, where they are `make html` and `make test`, and the tests alone for a Python repository, which has no build step.
+A repository of a kind the gate does not know keeps the full rule of its profile, until it names its commands in a `.ros2-gate.json` that git tracks:
+
+```json
+{"verification": {"build": null, "test": ["./scripts/run_tests.sh"]}}
+```
+
+`null` says that a kind does not apply.
+The file counts only when it is tracked, so the declaration is reviewed like any other change and is not a way around the gate.
+`verify-plan` asks a container engine only when it is local, runs one read-only probe in each container that has the repository, and writes nothing.
+
+## Install
+
+Claude Code:
+
+```text
+/plugin marketplace add fujitatomoya/ros2-agent-kit
+/plugin install ros2@ros2-agent-kit
+```
+
+Or in one step on Claude Code 2.1.275 or later:
+
+```text
+/plugin install ros2 --marketplace fujitatomoya/ros2-agent-kit
+```
+
+Codex:
+
+```bash
+codex plugin marketplace add fujitatomoya/ros2-agent-kit
+```
+
+Then install `ros2` from the marketplace in the Codex app and review its hooks when asked; Codex runs bundled hooks only after you trust them.
+
+Gemini CLI, from the generated branch:
+
+```bash
+gemini extensions install https://github.com/fujitatomoya/ros2-agent-kit --ref gemini
+```
+
+Requirements: `git`, and `python3` 3.10 or newer, which every supported ROS 2 distribution provides.
+The gate engine has no third-party dependencies and makes no network calls.
+Run `python3 gate/ros2-gate doctor` to see what is set up and what is missing.
+
+## Enforcement without an agent
+
+For contributors on any other tool, and for CI:
+
+```yaml
+# .github/workflows/ros2-gate.yml in a target repository
+- uses: fujitatomoya/ros2-agent-kit/ci@main
+  with:
+    profile: osra-ros2
+```
+
+```yaml
+# .pre-commit-config.yaml
+- repo: https://github.com/fujitatomoya/ros2-agent-kit
+  rev: main
+  hooks:
+    - id: ros2-gate-commit-msg
+    - id: ros2-gate-pre-push
+```
+
+Or without pre-commit: `python3 gate/ros2-gate install-hooks` writes `commit-msg` and `pre-push` hooks into the current repository.
+
+## Running the gate by hand
+
+```bash
+python3 gate/ros2-gate profile                      # which rules apply here, and why
+python3 gate/ros2-gate doctor                       # prerequisites and setup hints
+python3 gate/ros2-gate verify-plan                  # how to build and test here: environments and commands
+python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format
+python3 gate/ros2-gate check-range                  # every commit since the merge base with rolling
+python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234
+python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report
+python3 gate/ros2-gate guard -- gh pr create        # allow, block, or ask you to confirm, with the reason
+python3 gate/ros2-gate check-target upstream/kilted # is this branch a distribution past its end of life
+python3 gate/ros2-gate distributions                # every distribution, active or end of life
+python3 gate/ros2-gate merged-branches              # local branches whose work is already in a base branch
+python3 gate/ros2-gate lint-file src/node.cpp       # fast advisory style check
+echo "all tests pass" | python3 gate/ros2-gate check-claims   # claims without evidence
+```
+
+Exit codes: 0 pass, 1 fail, 2 usage or runtime error, and 3 from `guard` when a command needs your confirmation.
+
+Templates are read from the target repository, never vendored.
+When a repository relies on its organization's default templates, cache them once:
+
+```bash
+python3 tools/fetch_templates.py ros2
+```
+
+## CI on ci.ros2.org
+
+The `ci-trigger` skill composes `ros-ci-for-pr` commands with the packages detected from the PR diffs, shows the command, and runs it only after you confirm.
+The same confirmation asks whether to post the status badges on the PRs with `-c`, so you answer once and never paste them by hand.
+It needs `ros-ci-for-pr` installed, a classic GitHub token in `GITHUB_ACCESS_TOKEN` with the `public_repo`, `gist`, and `read:org` scopes, and build access to ci.ros2.org.
+The kit never stores or prints the token.
+The detector also works on its own:
+
+```bash
+ros-ci-for-pr --packages $(python3 tools/detect_packages.py ros2/demos#806)
+python3 tools/detect_packages.py --local     # packages touched by the current branch, no network
+```
+
+## ABI check on the pull request
+
+Repositories such as `ros2/rclcpp` run an ABI compliance check on every pull request with [`ros2-abi-action`](https://github.com/fujitatomoya/ros2-abi-action).
+The skills read its verdict instead of letting the model judge binary compatibility from the diff, and wait for it when it is still running.
+Where a repository has no check, the agent says so and labels what it says about the ABI as an estimate.
+
+```bash
+python3 tools/abi_status.py ros2/rclcpp#3474          # state, verdict, policy, one line per library
+python3 tools/abi_status.py ros2/rclcpp#3474 --wait   # poll until the check run finishes
+python3 tools/abi_status.py ros2/rclcpp#3474 --json   # the same, with the abidiff reports
+```
+
+The script only reads GitHub, and it uses `GITHUB_ACCESS_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
+Exit codes: 0 compatible or additions only, 1 incompatible or error, 3 no verdict yet, 4 no check in that repository, 2 usage or API error.
+
+## After the merge
+
+A merged pull request leaves its topic branch, sometimes a worktree and a branch on your fork, colcon output, and the PR packet in your clone.
+At session start the kit names the local branches whose work is already in their base branch, from the local refs alone.
+The `pr-cleanup` skill then asks GitHub which pull requests were merged, shows the plan, and runs it only after you confirm.
+
+```bash
+git fetch --all --prune                      # the plan is as fresh as the last fetch
+python3 tools/pr_cleanup.py                  # what goes, what stays and why, and the commands in order
+python3 tools/pr_cleanup.py --wait           # poll the pull request of the current branch until it is merged or closed
+python3 tools/pr_cleanup.py --offline        # decide from the local refs alone
+```
+
+The script only reads, locally and on GitHub; it prints commands and runs none.
+A branch goes only when no commit can be lost: its pull request is merged and the branch holds nothing that was not part of it, or its work is in a base branch already, whether it was merged with a merge commit, a rebase, or a squash.
+An open pull request, one closed without a merge, commits made after the merge, and uncommitted changes keep the branch, and the reason is printed.
+The plan covers the switch back to the base branch and its fast-forward, clean worktrees, the branches, the colcon output where colcon's marker files are present, the PR packet, and stale entries of the evidence ledger.
+Deleting the branch on your fork is the one step that changes GitHub; it is marked and you can leave it out.
+
+## Skill evaluations
+
+`evals/` holds `claude plugin eval` cases: one prompt per skill that must trigger it, and an unrelated prompt that must not.
+They cost model calls, so they run before a release, not in CI; see [evals/README.md](evals/README.md).
+
+## Distribution matrix
+
+`.github/workflows/distro-matrix.yml` runs the gate and tool tests and `evals/app_smoke.sh` inside the `ros:<distro>-ros-base` image of every active distribution listed in `policy/distributions.json`, on every change and weekly.
+The smoke check creates packages the way the `workspace-and-packages` skill says, builds them, and runs `colcon test` with the linters, so a skill instruction that stops holding on a distribution fails the build.
+Distributions whose image is not yet verified run as experimental and do not fail the workflow.
+A distribution is active until its `eol` date in that file has passed, and leaves the matrix on the day after it without a change to the kit.
+The entry stays in the file, so that G8 can name the distribution; `python3 gate/ros2-gate distributions` lists each one as active or end of life.
+
+## Keeping pace with upstream
+
+`policy/sources.json` lists every upstream document a rule depends on, with a content hash and a last-verified date.
+A weekly workflow re-fetches them and opens an issue when one changed, so a policy change is reflected within 14 days.
+A page that a documentation site renders from a repository, such as the docs.ros.org pages, is watched through its source file (`watch_url`), because the rendered page also changes when the site navigation or the version list changes.
+After re-verifying, `python3 tools/watch_sources.py --update` stores the new hashes.
+
+## Development
+
+```bash
+cd gate && python3 -m unittest discover -s tests -t . -v
+cd tools && python3 -m unittest discover -s tests -t . -v
+```
+
+After a change to `presentation/overview.md` or its images, render the deck again with [Marp CLI](https://github.com/marp-team/marp-cli) from the repository root, and commit the results:
+
+```bash
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md -o presentation/overview.html
+npx @marp-team/marp-cli@4.5.1 presentation/overview.md --pdf --allow-local-files -o presentation/overview.pdf
+```
+
+Without Node.js, the `marpteam/marp-cli:v4.5.1` container image takes the same arguments after `docker run --rm --init -v "$PWD:/home/marp/app" -e MARP_USER="$(id -u):$(id -g)" marpteam/marp-cli:v4.5.1`.
+The README links to the HTML through raw.githack.com, which serves the file on `main` as a web page, and `presentation/overview.pdf` is kept for reference.
+
+The repository applies its own rules: DCO sign-off on every commit, the ROS PR template with the generative-AI field, Apache-2.0 headers, and `ros2-gate check-range` in CI.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
