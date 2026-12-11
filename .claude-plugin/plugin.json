@@ -9,6 +9,14 @@
   "homepage": "https://github.com/fujitatomoya/ros2-agent-kit",
   "repository": "https://github.com/fujitatomoya/ros2-agent-kit",
   "license": "Apache-2.0",
+  "network": {
+    "hosts": [
+      "github.com",
+      "api.github.com",
+      "ci.ros2.org",
+      "build.ros2.org"
+    ]
+  },
   "keywords": [
     "ros2",
     "ros",
