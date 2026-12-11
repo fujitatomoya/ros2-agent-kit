@@ -2,20 +2,45 @@
 name: lint-and-test
 description: >
   How to build, lint, and test ROS 2 packages the way the mainline expects, and how to record
-  the result as evidence: colcon build and test with --packages-select, ament_lint_auto and
-  ament_lint_common, running single linters, reading colcon test-result, coverage, and license
-  headers. Use whenever the user asks to build, test, lint, or verify a ROS 2 package, before
-  claiming that a build or test passed, or when a PR packet needs its verification block.
+  the result as evidence: finding the commands and the environment that can run them (host,
+  container, or virtual environment) with ros2-gate verify-plan, colcon build and test with
+  --packages-select, ament_lint_auto and ament_lint_common, running single linters, reading
+  colcon test-result, coverage, and license headers. Use whenever the user asks to build,
+  test, lint, or verify a ROS 2 package, before claiming that a build or test passed, when the
+  push gate asks for evidence, or when a PR packet needs its verification block.
 ---
 
 # Lint and test
 
 A result may be reported only if it was run on the current tree.
-Run through the evidence ledger so the PR packet and the G2 push gate can see it:
+
+## Find out how to verify here
+
+Do not guess the commands or the environment, and do not ask the user for them before you have looked:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" verify-plan
+```
+
+It prints the kind of repository, the evidence G2 requires for it, every environment that could run the commands, and the commands for the first ready one.
+The environments are the host, a virtual environment in the repository, and the running docker or podman containers that have the repository or its workspace mounted.
+
+- Run the printed `ros2-gate run -- ...` lines as they are.
+  They record the result in the evidence ledger, where the PR packet and the G2 push gate read it.
+- `--environment <name>` writes the commands for another environment of the list.
+- A workspace that is already built belongs to the environment that built it.
+  Do not build it from another one, even when colcon is installed there; the report says which one matches.
+- When no environment is ready, tell the user what each one lacks, in the words of the report, and ask which to set up.
+  Do not install packages or start a container on your own.
+- When the kind is `unknown`, G2 keeps the full rule of the profile.
+  Tell the user; naming the commands in a tracked `.ros2-gate.json` is their decision.
+- A documentation tree such as `ros2/ros2_documentation` is verified with its own `make html` and `make test`, see `docs-style`.
+
+For a colcon package the commands have this form:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" run -- colcon build --packages-select <pkg> --symlink-install
-python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" run -- colcon test --packages-select <pkg>
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" run -- colcon test --packages-select <pkg> --return-code-on-test-failure
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" evidence
 ```
 
@@ -34,6 +59,8 @@ colcon test --packages-select <pkg> --event-handlers console_direct+
 colcon test-result --verbose
 ```
 
+- `colcon test` exits with 0 even when a test fails.
+  Record it with `--return-code-on-test-failure`, as above, or the ledger holds a pass that is none.
 - `colcon test` runs the linters too, through `ament_lint_auto`, so a clean `colcon test` is lint evidence as well.
 - Run one test: `--ctest-args -R <name>` for gtest, `--pytest-args -k <name>` for pytest.
 - `launch_testing` integration tests live under `test/` and are registered with `add_launch_test` or `pytest`.

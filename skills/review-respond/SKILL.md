@@ -31,7 +31,7 @@ Flag comments that are questions rather than change requests; those need the hum
   Maintainers squash on merge.
 - Follow the `commit` skill: human identity, sign-off, `Assisted-by` trailer.
 - If a request conflicts with the ROS 2 style or with another reviewer, say so to the human and let them decide.
-- Re-run the build and tests through `ros2-gate run --` so the next push has evidence.
+- Re-run the build and tests through `ros2-gate run --` so the next push has evidence; `ros2-gate verify-plan` prints the commands for this machine.
 
 ## 3. Hand the words back
 

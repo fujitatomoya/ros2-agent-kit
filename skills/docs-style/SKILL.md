@@ -42,6 +42,7 @@ Commands to type in a terminal use `console` with a `$` prompt on each command l
 Tabs use the `.. tabs::` directive with `.. group-tab::` entries already present on neighboring pages; copy a sibling page's structure.
 Inside the documentation repository, link to other pages with `:doc:` and a relative path, not with a docs.ros.org URL.
 Build locally with `make html` when changing more than a sentence, and run `make lint`, `make test`, and `make spellcheck` before proposing the change.
+`ros2-gate verify-plan` prints them as `ros2-gate run --` commands for the environment that has Sphinx, which is usually the virtual environment of the repository, and G2 requires the build and the test before a push.
 
 The site was reorganized into sections such as `Get-Started`, `ROS-Framework`, `Developer-Tools`, and `The-ROS2-Project`, so page paths remembered from older versions are often wrong.
 Find the page in the repository tree, or check that the URL resolves, before citing it.
