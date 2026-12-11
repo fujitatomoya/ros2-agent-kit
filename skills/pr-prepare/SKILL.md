@@ -103,3 +103,8 @@ Start it as a background command when the harness has them, and tell the human t
 The `api-abi-stability` skill explains each state.
 A first-time contributor's run waits for a maintainer's approval; say so instead of waiting.
 When the state is `not-configured`, say that the repository has no ABI check and that anything you said about compatibility is an estimate.
+
+## 6. After the merge
+
+The topic branch, the build output, and this packet stay in the clone after the pull request is merged.
+The `pr-cleanup` skill removes them once the human confirms the plan, and it can wait for the merge in the background.

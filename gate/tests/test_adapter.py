@@ -70,6 +70,23 @@ class Adapter(unittest.TestCase):
         self.assertIn('ROS_DISTRO=jazzy', out)
         self.assertNotIn('end of life', out)
 
+    def test_session_start_names_branches_left_over_from_merged_work(self):
+        code, out, err = run_hook(payload('SessionStart', self.repo, source='startup'))
+        self.assertNotIn('Left over', out)
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', '-c', 'fix-lifetime')
+        helpers.commit(self.repo, 'fix', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', 'rolling')
+        helpers.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #1',
+                    'fix-lifetime')
+        helpers.git(self.repo, 'update-ref', 'refs/remotes/origin/rolling', 'refs/heads/rolling')
+        code, out, err = run_hook(payload('SessionStart', self.repo, source='startup'))
+        self.assertEqual(code, 0, err)
+        self.assertIn('profile osra-ros2', out)
+        self.assertIn('Left over from earlier work: the work of 1 local branch is already in '
+                      'its base branch (fix-lifetime)', out)
+        self.assertIn('pr-cleanup', out)
+
     def gh(self, command, **extra):
         return payload('PreToolUse', self.repo, tool_name='Bash',
                        tool_input={'command': command}, tool_use_id='t1', **extra)

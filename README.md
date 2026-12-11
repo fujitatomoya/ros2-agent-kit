@@ -29,6 +29,7 @@ A skill loads when your request matches it, and a gate steps in where a program 
 | "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
 | "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
 | "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
+| "My PR was merged, clean up" | `pr-cleanup` | The merged branches and the build output they left, removed after you confirm |
 
 There is no command to remember, and in Claude Code you can also call a skill by name, such as `/ros2:code-review`.
 During a session the gates answer with messages like these:
@@ -53,11 +54,11 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | --- | --- |
 | Policy | Profiles in `policy/`, selected by the git remote: `osra-ros2` for `github.com/ros2/*`, `generic-dco` for other DCO projects, `app` for your own code |
 | Gate engine | `ros2-gate`: the checks behind every hook, git hook, and CI job |
-| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
+| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
 | Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
 | Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool |
 | Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
-| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
+| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/pr_cleanup.py` finds what merged pull requests left in the clone and prints the plan to remove it; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
 ## What the gates do
 
@@ -69,7 +70,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | G2 | The agent runs `git push` | Every commit since the merge base passes G1, and the evidence ledger holds a successful build and test for the current tree | Block |
 | G3 | The agent runs `gh pr create`, `gh issue create`, any `gh` comment, review, edit, or merge command, or a mutating `gh api` call | Creating or changing a pull request or an issue runs only after you confirm the exact command; comments and reviews are not allowed for the agent | Confirm, or block for comments and reviews |
 | G4 | The agent writes `PR_BODY.md` or `ISSUE_BODY.md` | Every template section is present, the generative-AI disclosure is filled in, no placeholder is left; sections the human writes may stay empty in a draft | Block |
-| G5 | Session start | The active profile and ROS distribution are printed, with a warning when that distribution is past its end of life | Inform |
+| G5 | Session start | The active profile and ROS distribution are printed, with a warning when that distribution is past its end of life, and the local branches whose work is already merged are named | Inform |
 | G6 | The agent edits a C++, Python, CMake, XML, or documentation file | The ament linter for that file type when installed, otherwise 100 columns, tabs, one sentence per line | Advise |
 | G7 | The agent ends its turn | A claim such as "all tests pass" without a matching successful entry in the evidence ledger | Advise |
 | G8 | The agent creates a branch from, or opens a pull request against, the branch of a ROS 2 distribution that is past its end of life | The `eol` date of that distribution in `policy/distributions.json` has passed; the message gives the date and the active distributions, so the work stops before it starts | Block |
@@ -161,6 +162,7 @@ python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report
 python3 gate/ros2-gate guard -- gh pr create        # allow, block, or ask you to confirm, with the reason
 python3 gate/ros2-gate check-target upstream/kilted # is this branch a distribution past its end of life
 python3 gate/ros2-gate distributions                # every distribution, active or end of life
+python3 gate/ros2-gate merged-branches              # local branches whose work is already in a base branch
 python3 gate/ros2-gate lint-file src/node.cpp       # fast advisory style check
 echo "all tests pass" | python3 gate/ros2-gate check-claims   # claims without evidence
 ```
@@ -201,6 +203,25 @@ python3 tools/abi_status.py ros2/rclcpp#3474 --json   # the same, with the abidi
 
 The script only reads GitHub, and it uses `GITHUB_ACCESS_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
 Exit codes: 0 compatible or additions only, 1 incompatible or error, 3 no verdict yet, 4 no check in that repository, 2 usage or API error.
+
+## After the merge
+
+A merged pull request leaves its topic branch, sometimes a worktree and a branch on your fork, colcon output, and the PR packet in your clone.
+At session start the kit names the local branches whose work is already in their base branch, from the local refs alone.
+The `pr-cleanup` skill then asks GitHub which pull requests were merged, shows the plan, and runs it only after you confirm.
+
+```bash
+git fetch --all --prune                      # the plan is as fresh as the last fetch
+python3 tools/pr_cleanup.py                  # what goes, what stays and why, and the commands in order
+python3 tools/pr_cleanup.py --wait           # poll the pull request of the current branch until it is merged or closed
+python3 tools/pr_cleanup.py --offline        # decide from the local refs alone
+```
+
+The script only reads, locally and on GitHub; it prints commands and runs none.
+A branch goes only when no commit can be lost: its pull request is merged and the branch holds nothing that was not part of it, or its work is in a base branch already, whether it was merged with a merge commit, a rebase, or a squash.
+An open pull request, one closed without a merge, commits made after the merge, and uncommitted changes keep the branch, and the reason is printed.
+The plan covers the switch back to the base branch and its fast-forward, clean worktrees, the branches, the colcon output where colcon's marker files are present, the PR packet, and stale entries of the evidence ledger.
+Deleting the branch on your fork is the one step that changes GitHub; it is marked and you can leave it out.
 
 ## Skill evaluations
 

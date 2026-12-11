@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, doctor as doctor_mod,
-               evidence, gitinfo, guard, lint, profile as profile_mod)
+               evidence, gitinfo, guard, lint, merged as merged_mod, profile as profile_mod)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -150,6 +150,14 @@ def cmd_run(args, cwd) -> int:
 
 
 def cmd_evidence(args, cwd) -> int:
+    if args.prune:
+        kept, dropped = evidence.prune(cwd)
+        if args.json:
+            print(json.dumps({'kept': kept, 'dropped': dropped}))
+        else:
+            print(f'dropped {dropped} entries whose commit is no longer the tip of a local '
+                  f'branch; kept {kept}')
+        return PASS
     current = evidence.tree_hash(cwd)
     entries = evidence.read_entries(cwd) if args.all else evidence.matching_entries(cwd, current)
     if args.json:
@@ -209,6 +217,22 @@ def cmd_check_target(args, prof, cwd) -> int:
         report.add(level, distros.GATE, distros.describe(found, active), fix=fix,
                    subject=args.branch)
     return _emit(report, args.json)
+
+
+def cmd_merged_branches(args, prof, cwd) -> int:
+    """Local topic branches whose work is already in a base branch, from local refs only."""
+    found = merged_mod.inspect(prof, cwd)
+    shown = found if args.all else [b for b in found
+                                    if b.state in (merged_mod.MERGED, merged_mod.GONE)]
+    if args.json:
+        print(json.dumps({'branches': [b.to_dict() for b in shown]}, indent=2))
+        return PASS
+    if not shown:
+        print('no local branch is left over from merged work, as far as the local refs show')
+        return PASS
+    for branch in shown:
+        print(merged_mod.describe(branch))
+    return PASS
 
 
 def cmd_distributions(args) -> int:
@@ -284,6 +308,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser('evidence', help='print the evidence recorded for the current tree')
     sp.add_argument('--all', action='store_true', help='print every entry, stale ones marked')
+    sp.add_argument('--prune', action='store_true',
+                    help='drop the entries whose commit is no longer the tip of a local branch')
 
     sp = sub.add_parser('check-claims', help='find verification claims without evidence (G7)')
     sp.add_argument('file', nargs='?', help='text file to scan (default: stdin)')
@@ -301,6 +327,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('branch', help='a branch or a ref, for example kilted or upstream/kilted')
 
     sub.add_parser('distributions', help='list the ROS 2 distributions as active or end of life')
+
+    sp = sub.add_parser('merged-branches', help='list the local branches whose work is already '
+                                                'in a base branch, from local refs only')
+    sp.add_argument('--all', action='store_true',
+                    help='also list the branches that still hold work of their own')
 
     sp = sub.add_parser('guard', help='decide whether a shell command is allowed, blocked, or '
                                       'needs the human to confirm it (G1, G2, G3, G8)')
@@ -328,6 +359,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_target(args, prof, cwd)
         if args.cmd == 'distributions':
             return cmd_distributions(args)
+        if args.cmd == 'merged-branches':
+            return cmd_merged_branches(args, prof, cwd)
         if args.cmd == 'guard':
             return cmd_guard(args, prof, cwd, identities)
         if args.cmd == 'run':

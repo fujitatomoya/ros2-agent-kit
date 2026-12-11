@@ -33,7 +33,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from . import gitinfo
 
@@ -131,6 +131,41 @@ def successful_kinds(cwd: Optional[str] = None, tree: Optional[str] = None) -> D
             for kind in e.get('kinds', []):
                 found[kind] = e
     return found
+
+
+def prune(cwd: Optional[str] = None) -> Tuple[int, int]:
+    """Drop the entries that can never match again; returns ``(kept, dropped)``.
+
+    The tree hash of an entry covers its commit, so an entry counts only while that commit is
+    checked out. Once the commit is the tip of no local branch, as after a merged branch is
+    deleted, the entry is history that nothing reads.
+    """
+    path = ledger_path(cwd)
+    if not path.exists():
+        return 0, 0
+    top = str(path.parent.parent)
+    live = set(gitinfo.run_git(['for-each-ref', '--format=%(objectname)', 'refs/heads'],
+                               top).split())
+    head = gitinfo.run_git(['rev-parse', '--verify', '--quiet', 'HEAD'], top, check=False)
+    live.add(head.strip() or None)
+    kept: List[str] = []
+    dropped = 0
+    for line in path.read_text(encoding='utf-8').split('\n'):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            entry = None
+        if isinstance(entry, dict) and entry.get('head') in live:
+            kept.append(line.strip())
+        else:
+            dropped += 1
+    if dropped:
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_text(''.join(k + '\n' for k in kept), encoding='utf-8')
+        os.replace(tmp, path)
+    return len(kept), dropped
 
 
 def run_and_record(argv: List[str], cwd: Optional[str] = None) -> int:

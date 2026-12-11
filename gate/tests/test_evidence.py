@@ -63,6 +63,29 @@ class Ledger(unittest.TestCase):
         Path(self.repo, 'file.txt').write_text('changed after the run\n')
         self.assertEqual(evidence.matching_entries(self.repo), [])
 
+
+    def test_prune_drops_entries_of_commits_that_are_no_branch_tip(self):
+        self.assertEqual(evidence.prune(self.repo), (0, 0))
+        ok = [sys.executable, '-c', 'print("colcon build fake")']
+        helpers.git(self.repo, 'switch', '-q', '-c', 'topic')
+        helpers.commit(self.repo, 'work', signoff=True)
+        evidence.run_and_record(ok, self.repo)            # at the tip of topic
+        helpers.git(self.repo, 'switch', '-q', 'rolling')
+        evidence.run_and_record(ok, self.repo)            # at the tip of rolling
+        helpers.commit(self.repo, 'next', signoff=True)   # that commit is no tip any more
+        with evidence.ledger_path(self.repo).open('a', encoding='utf-8') as fh:
+            fh.write('not json\n')
+        self.assertEqual(evidence.prune(self.repo), (1, 2))
+        self.assertEqual(evidence.prune(self.repo), (1, 0))
+        helpers.git(self.repo, 'branch', '-q', '-D', 'topic')
+        self.assertEqual(evidence.prune(self.repo), (0, 1))
+        self.assertEqual(evidence.read_entries(self.repo), [])
+        gate = helpers.GATE_DIR / 'ros2-gate'
+        proc = subprocess.run([sys.executable, str(gate), '--cwd', self.repo, 'evidence',
+                               '--prune'], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('dropped 0 entries', proc.stdout)
+
     def test_classify(self):
         self.assertEqual(evidence.classify('colcon build --packages-select rclcpp'), ['build'])
         self.assertEqual(sorted(evidence.classify('colcon test --packages-select rclcpp')), ['lint', 'test'])

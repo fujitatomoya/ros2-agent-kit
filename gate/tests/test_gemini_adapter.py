@@ -57,6 +57,20 @@ class GeminiAdapter(unittest.TestCase):
         self.assertEqual(out['hookSpecificOutput']['hookEventName'], 'SessionStart')
         self.assertIn('profile osra-ros2', out['hookSpecificOutput']['additionalContext'])
 
+    def test_session_start_names_branches_left_over_from_merged_work(self):
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', '-c', 'fix-lifetime')
+        helpers.commit(self.repo, 'fix', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', 'rolling')
+        helpers.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #1',
+                    'fix-lifetime')
+        helpers.git(self.repo, 'update-ref', 'refs/remotes/origin/rolling', 'refs/heads/rolling')
+        code, out, err = run_hook(payload('SessionStart', self.repo, source='startup'))
+        self.assertEqual(code, 0, err)
+        context = out['hookSpecificOutput']['additionalContext']
+        self.assertIn('profile osra-ros2', context)
+        self.assertIn('already in its base branch (fix-lifetime)', context)
+
     def test_before_tool_denies_posting(self):
         p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
                     tool_input={'command': 'gh pr comment 1 -b done'})
