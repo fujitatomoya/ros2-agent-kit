@@ -24,12 +24,14 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, doctor as doctor_mod,
-               evidence, gitinfo, guard, lint, merged as merged_mod, profile as profile_mod)
+               environment, evidence, gitinfo, guard, lint, merged as merged_mod,
+               profile as profile_mod, verification)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -144,7 +146,7 @@ def cmd_run(args, cwd) -> int:
     if not words:
         print('run: no command given', file=sys.stderr)
         return USAGE
-    code = evidence.run_and_record(words, cwd)
+    code = evidence.run_and_record(words, cwd, verification.declared_commands(cwd))
     print(f'ros2-gate: recorded "{" ".join(words)}" with exit code {code}', file=sys.stderr)
     return code
 
@@ -168,6 +170,118 @@ def cmd_evidence(args, cwd) -> int:
         return PASS
     for e in entries:
         print(evidence.format_entry(e, current=e.get('tree') == current))
+    return PASS
+
+
+def _verify_plan(args, prof, cwd) -> Optional[dict]:
+    """Everything ``verify-plan`` reports, or None when ``--environment`` names nothing."""
+    plan = verification.plan(cwd, prof)
+    envs, notes = environment.inspect(plan, containers=not args.no_containers)
+    chosen = environment.choose(envs, args.environment)
+    if args.environment and chosen is None:
+        names = ', '.join(env.name for env in envs)
+        print(f'verify-plan: no environment called "{args.environment}"; found: {names}',
+              file=sys.stderr)
+        return None
+    # Without a ready environment the commands are shown for the host, to run once it is set up.
+    target = chosen or next(env for env in envs if env.type == 'host')
+    required = verification.required_kinds(prof, plan)
+    have = evidence.successful_kinds(cwd)
+    gate = shlex.join(['python3', str(profile_mod.KIT_ROOT / 'gate' / 'ros2-gate')])
+    here = Path.cwd().resolve()
+    if here != plan.top and plan.top not in here.parents:
+        # Printed for another repository: the command has to say which one it records for.
+        gate += ' ' + shlex.join(['--cwd', str(plan.top)])
+    commands = []
+    for method in plan.methods:
+        argv = environment.compose(target, method, plan)
+        commands.append({'kind': method.kind, 'source': method.source, 'argv': argv,
+                         'run': f'{gate} run -- {shlex.join(argv)}', 'note': method.note})
+    workspace = None
+    if plan.workspace is not None:
+        workspace = {'path': str(plan.workspace), 'built': plan.workspace_built,
+                     'python': plan.workspace_python, 'underlays': plan.workspace_underlays}
+    return {
+        'repository': str(plan.top), 'kind': plan.kind, 'reason': plan.reason,
+        'packages': [pkg.to_dict() for pkg in plan.packages],
+        'changed_packages': plan.changed_packages, 'workspace': workspace,
+        'profile': prof.id, 'profile_requires': verification.profile_kinds(prof),
+        'applicable': plan.applicable(), 'not_applicable': plan.not_applicable,
+        'required': required,
+        'evidence': {kind: entry.get('command') for kind, entry in have.items()},
+        'missing': [kind for kind in required if kind not in have],
+        'environments': [env.to_dict() for env in envs],
+        'environment': target.name, 'environment_ready': target.ready,
+        'commands': commands, 'ci': plan.ci, 'container_files': plan.container_files,
+        'notes': plan.notes + notes,
+    }
+
+
+def _format_verify_plan(data: dict) -> str:
+    def words(items, last: str = ', ') -> str:
+        return last.join(items) if items else 'nothing'
+
+    lines = [f"repository: {data['repository']}",
+             f"kind: {data['kind']} ({data['reason']})"]
+    if data['packages']:
+        names = [pkg['name'] for pkg in data['packages']]
+        changed = data['changed_packages']
+        lines.append(f'packages: {words(names)}')
+        lines.append(f'changed on this branch: {words(changed)}' if changed
+                     else 'changed on this branch: none found, so every package is selected')
+    workspace = data['workspace']
+    if workspace:
+        state = 'not built; the repository root is used' if not workspace['built'] else (
+            'built' + (f" for {words(workspace['python'])}" if workspace['python'] else '')
+            + (f" on {words(workspace['underlays'])}" if workspace['underlays'] else ''))
+        lines.append(f"workspace: {workspace['path']} ({state})")
+    lines.append(f"profile {data['profile']} asks for "
+                 f"{words(data['profile_requires'], ' and ')} before a push; this repository "
+                 f"can produce {words(data['applicable'])}"
+                 + (f" and declares {words(data['not_applicable'])} as not applicable"
+                    if data['not_applicable'] else ''))
+    lines.append(f"G2 requires: {words(data['required'])}")
+    if data['required']:
+        lines.append('evidence for the current tree: ' + ', '.join(
+            f"{kind} {'missing' if kind in data['missing'] else 'recorded'}"
+            for kind in data['required']))
+    unknown = [kind for kind in data['required'] if kind not in data['applicable']]
+    if unknown:
+        lines.append(f'no {" or ".join(unknown)} command is known for this repository, so the '
+                     f'human pushes, or commits a {verification.DECLARATION} such as '
+                     '{"verification": {"build": null, "test": ["./run_tests.sh"]}}')
+    lines += ['', 'environments:']
+    for env in data['environments']:
+        detail = f" ({env['engine']}, image {env['image']})" if env.get('container') else ''
+        mark = '  <- used below' if data['commands'] and env['name'] == data['environment'] \
+            else ''
+        lines.append(f"  {env['name']}{detail}: {'ready' if env['ready'] else 'not ready'}{mark}")
+        lines += [f'    - {fact}' for fact in env['facts']]
+        lines += [f'    - problem: {problem}' for problem in env['problems']]
+    if data['commands']:
+        ready = '' if data['environment_ready'] else ', once it is set up'
+        lines += ['', f"commands, in {data['environment']}{ready}:"]
+        for command in data['commands']:
+            source = '' if command['source'] == 'detected' else f" ({command['source']})"
+            lines.append(f"  {command['kind']}{source}: {command['run']}")
+            if command['note']:
+                lines.append(f"      note: {command['note']}")
+    if data['ci']:
+        lines += ['', 'what the CI workflows run (hints; read a command before running it):']
+        lines += [f"  [{words(item['kinds'])}] {item['file']}: {item['command']}"
+                  for item in data['ci']]
+    if data['container_files']:
+        lines += ['', f"container definitions in the repository: {words(data['container_files'])}"]
+    if data['notes']:
+        lines += ['', 'notes:'] + [f'  - {note}' for note in data['notes']]
+    return '\n'.join(lines)
+
+
+def cmd_verify_plan(args, prof, cwd) -> int:
+    data = _verify_plan(args, prof, cwd)
+    if data is None:
+        return USAGE
+    print(json.dumps(data, indent=2) if args.json else _format_verify_plan(data))
     return PASS
 
 
@@ -311,6 +425,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--prune', action='store_true',
                     help='drop the entries whose commit is no longer the tip of a local branch')
 
+    sp = sub.add_parser('verify-plan', help='say how this repository is verified on this '
+                                            'machine: its kind, the environments that can '
+                                            'run the build and the tests, and the commands')
+    sp.add_argument('--environment', metavar='NAME',
+                    help='compose the commands for this environment instead of the first '
+                         'ready one, for example host or a container name')
+    sp.add_argument('--no-containers', action='store_true',
+                    help='do not ask docker or podman for running containers')
+
     sp = sub.add_parser('check-claims', help='find verification claims without evidence (G7)')
     sp.add_argument('file', nargs='?', help='text file to scan (default: stdin)')
 
@@ -367,6 +490,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_run(args, cwd)
         if args.cmd == 'evidence':
             return cmd_evidence(args, cwd)
+        if args.cmd == 'verify-plan':
+            return cmd_verify_plan(args, prof, cwd)
         if args.cmd == 'check-claims':
             return cmd_check_claims(args, cwd)
         if args.cmd == 'lint-file':

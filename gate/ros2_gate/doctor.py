@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from . import gitinfo
+from . import gitinfo, verification
 from .body import cache_dir, find_pr_template
 from .findings import Report
 from .identities import AgentIdentities
@@ -53,6 +53,13 @@ def doctor(profile: Profile, identities: AgentIdentities, org: Optional[str],
             report.error(GATE, f'git identity is not configured ({exc})',
                          fix='git config user.name "Your Name"; git config user.email you@example.com')
     report.info(GATE, f'profile: {profile.summary()} ({profile.reason})')
+    if gitinfo.is_repository(cwd):
+        plan = verification.plan(cwd, profile)
+        required = verification.required_kinds(profile, plan)
+        report.info(GATE, f'verification: {plan.kind} repository ({plan.reason}); G2 requires '
+                          f'{" and ".join(required) or "no"} evidence before a push',
+                    fix=f'python3 {KIT_ROOT}/gate/ros2-gate verify-plan  # where and how to '
+                        'produce it on this machine')
     distro = os.environ.get('ROS_DISTRO')
     if distro:
         report.info(GATE, f'ROS_DISTRO={distro}')

@@ -22,6 +22,11 @@ matches the current tree, so a claim can be checked against what was run.
 The tree hash covers HEAD, the diff of tracked files against HEAD, and the
 contents of untracked files, except the usual colcon output directories and the
 ledger directory itself, so a build does not invalidate its own evidence.
+
+An entry is build, test, or lint evidence by its command line: colcon, CMake,
+make with its targets, Sphinx, pytest, unittest, and the ament linters are
+known, and a repository adds its own commands in ``.ros2-gate.json`` (see
+``verification.load_declaration``).
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -41,20 +47,83 @@ LEDGER_DIR = '.ros2-agent-kit'
 LEDGER_FILE = 'evidence.jsonl'
 EXCLUDED_UNTRACKED = ('build/', 'install/', 'log/', LEDGER_DIR + '/')
 
+_PYTHON = r'\bpython3?(?:\.\d+)?\s+-m\s+'
 KINDS: Dict[str, re.Pattern] = {
-    'build': re.compile(r'\bcolcon\s+build\b|\bcmake\s+--build\b|\bmake\b|\bninja\b|\bcatkin\b'),
-    'test': re.compile(r'\bcolcon\s+test\b|\bctest\b|\bpytest\b|\blaunch_test\b|\bgtest\b'),
+    'build': re.compile(r'\bcolcon\s+build\b|\bcmake\s+--build\b|\bninja\b|\bcatkin\b|'
+                        r'\brosdoc2\s+build\b'),
+    'test': re.compile(r'\bcolcon\s+test\b|\bctest\b|\bpytest\b|\blaunch_test\b|\bgtest\b|'
+                       + _PYTHON + r'unittest\b|(?:^|[\s;&|(])(?:tox|nox)(?=\s|$)'),
     'lint': re.compile(r'\bament_(?:uncrustify|cpplint|flake8|pep257|lint_cmake|copyright|xmllint|'
-                       r'lint_auto|mypy|clang_format|clang_tidy|cppcheck)\b|\bpre-commit\b'),
+                       r'lint_auto|mypy|clang_format|clang_tidy|cppcheck)\b|\bpre-commit\b|'
+                       r'\bdoc8\b|\bcodespell\b|\bsphinx-lint\b|\bflake8\b|\bruff\s+check\b'),
 }
+_ORDER = ('build', 'test', 'lint')
+_SPHINX_RE = re.compile(r'\bsphinx-build\b|' + _PYTHON + r'sphinx\b')
+_SPHINX_LINKCHECK_RE = re.compile(r'-[bM]\s*linkcheck\b')
+_MAKE_RE = re.compile(r'(?:^|[\s;&|(/])make(?=\s|$)((?:[ \t]+[^\s;&|()]+)*)')
+_MAKE_VALUE_FLAGS = ('-C', '-f', '-I', '-o', '-W', '--directory', '--file')
+_MAKE_NO_EVIDENCE = ('clean', 'distclean', 'help', 'serve', 'uninstall')
 
 
-def classify(command: str) -> List[str]:
-    """Which kinds of evidence a command provides. ``colcon test`` also covers lint."""
-    kinds = [k for k, pat in KINDS.items() if pat.search(command)]
-    if 'test' in kinds and re.search(r'\bcolcon\s+test\b', command):
-        kinds.append('lint')
+def make_target_kind(target: str) -> Optional[str]:
+    """The evidence a ``make`` target gives, by its name; a target that is not known builds."""
+    t = target.lower()
+    if t in ('test', 'tests', 'check') or t.startswith(('test-', 'test_')) \
+            or t.endswith(('-test', '_test', '-tests', '_tests')):
+        return 'test'
+    if t in ('lint', 'spellcheck', 'linkcheck', 'codespell') \
+            or t.startswith(('lint-', 'lint_', 'check-', 'check_')) \
+            or t.endswith(('-lint', '_lint', '-check', '_check')):
+        return 'lint'
+    if t in _MAKE_NO_EVIDENCE:
+        return None
+    return 'build'
+
+
+def _make_kinds(command: str) -> set:
+    kinds = set()
+    for m in _MAKE_RE.finditer(command):
+        args = m.group(1).split()
+        targets = []
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in _MAKE_VALUE_FLAGS or (arg == '-j' and args[i + 1:i + 2]
+                                            and args[i + 1].isdigit()):
+                i += 2
+                continue
+            if not arg.startswith('-') and '=' not in arg:
+                targets.append(arg)
+            i += 1
+        kinds.update(filter(None, map(make_target_kind, targets or ['all'])))
     return kinds
+
+
+def _flat(text: str) -> str:
+    """A command line the way ``run_and_record`` stores it: the words joined by one space."""
+    try:
+        return ' '.join(shlex.split(text))
+    except ValueError:
+        return ' '.join(text.split())
+
+
+def classify(command: str, declared: Optional[Dict[str, List[str]]] = None) -> List[str]:
+    """Which kinds of evidence a command provides. ``colcon test`` also covers lint.
+
+    ``declared`` holds the commands a repository names per kind in ``.ros2-gate.json``; a
+    recorded command that contains one of them provides that kind.
+    """
+    kinds = {k for k, pat in KINDS.items() if pat.search(command)}
+    kinds |= _make_kinds(command)
+    if _SPHINX_RE.search(command):
+        kinds.add('lint' if _SPHINX_LINKCHECK_RE.search(command) else 'build')
+    if re.search(r'\bcolcon\s+test\b', command):
+        kinds.add('lint')
+    recorded = ' '.join(command.split())
+    for kind, commands in (declared or {}).items():
+        if kind in _ORDER and any(_flat(c) and _flat(c) in recorded for c in commands):
+            kinds.add(kind)
+    return [k for k in _ORDER if k in kinds]
 
 
 def ensure_excluded(top: Path) -> None:
@@ -75,9 +144,11 @@ def ensure_excluded(top: Path) -> None:
         pass
 
 
-def ledger_path(cwd: Optional[str] = None) -> Path:
+def ledger_path(cwd: Optional[str] = None, create: bool = False) -> Path:
+    """The ledger file. Only ``create`` touches the repository, by excluding the ledger."""
     top = Path(gitinfo.toplevel(cwd))
-    ensure_excluded(top)
+    if create:
+        ensure_excluded(top)
     return top / LEDGER_DIR / LEDGER_FILE
 
 
@@ -168,8 +239,12 @@ def prune(cwd: Optional[str] = None) -> Tuple[int, int]:
     return len(kept), dropped
 
 
-def run_and_record(argv: List[str], cwd: Optional[str] = None) -> int:
-    """Run ``argv`` with inherited stdio, record the outcome, return its exit code."""
+def run_and_record(argv: List[str], cwd: Optional[str] = None,
+                   declared: Optional[Dict[str, List[str]]] = None) -> int:
+    """Run ``argv`` with inherited stdio, record the outcome, return its exit code.
+
+    ``declared`` is passed on to ``classify``.
+    """
     top = gitinfo.toplevel(cwd)
     command = ' '.join(argv)
     tree_before = tree_hash(cwd)
@@ -190,9 +265,9 @@ def run_and_record(argv: List[str], cwd: Optional[str] = None) -> int:
         'tree_before': tree_before,
         'tree': tree_hash(cwd),
         'cwd': os.path.relpath(os.path.abspath(cwd or top), top),
-        'kinds': classify(command),
+        'kinds': classify(command, declared),
     }
-    path = ledger_path(cwd)
+    path = ledger_path(cwd, create=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a', encoding='utf-8') as fh:
         fh.write(json.dumps(entry) + '\n')

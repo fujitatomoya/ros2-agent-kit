@@ -92,6 +92,36 @@ class Ledger(unittest.TestCase):
         self.assertEqual(evidence.classify('ament_flake8 src'), ['lint'])
         self.assertEqual(evidence.classify('ls'), [])
 
+    def test_classify_beyond_colcon(self):
+        for command, kinds in (
+                ('python3 -m unittest discover -s gate/tests -t gate', ['test']),
+                ('python3.12 -m pytest test/', ['test']),
+                ('tox -e py312', ['test']),
+                ('bash -c source ros2doc/bin/activate && make html', ['build']),
+                ('make', ['build']),
+                ('make -j 8 -C docs html', ['build']),
+                ('make test', ['test']),
+                ('make test-tools', ['test']),
+                ('make lint spellcheck', ['lint']),
+                ('make html test', ['build', 'test']),
+                ('make clean', []),
+                ('python3 -m sphinx -b html . build/html', ['build']),
+                ('sphinx-build -b linkcheck source build/linkcheck', ['lint']),
+                ('docker exec -w /ws c colcon test --packages-select a', ['test', 'lint']),
+                ('cmake -S . -B build', []),
+                ('colcon build --cmake-args -DX=1 --make-args all', ['build']),
+                ('python3 make_sitemapindex.py', []),
+                ('doc8 --ignore D001 source', ['lint'])):
+            self.assertEqual(evidence.classify(command), kinds, command)
+
+    def test_classify_declared_commands(self):
+        declared = {'test': ["bash -c 'cd fw && ./run_tests.sh'"], 'build': ['./build.sh'],
+                    'other': ['ls']}
+        self.assertEqual(evidence.classify('bash -c cd fw && ./run_tests.sh --all', declared),
+                         ['test'])
+        self.assertEqual(evidence.classify('docker exec c ./build.sh', declared), ['build'])
+        self.assertEqual(evidence.classify('ls', declared), [])
+
 
 class PushGate(unittest.TestCase):
 

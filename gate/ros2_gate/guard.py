@@ -26,10 +26,11 @@ from __future__ import annotations
 import datetime
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
-from . import distros, evidence, gitinfo
+from . import distros, evidence, gitinfo, verification
 from .identities import AgentIdentities
 from .profile import Profile
 
@@ -387,19 +388,34 @@ def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentiti
             first = next(f for f in report.findings if f.level == 'error')
             return Decision(BLOCK, 'G2', f'a commit on this branch fails G1: {first.message}'
                                          + (f' (fix: {first.fix})' if first.fix else ''))
-    required = [k for k in ('build', 'test')
-                if profile.rule(f'verification.{"tests" if k == "test" else k}') == 'required']
-    if not required:
-        return Decision(ALLOW)
-    have = evidence.successful_kinds(cwd)
+    try:
+        plan = verification.plan(cwd, profile)
+    except (gitinfo.GitError, OSError):
+        plan = verification.Plan(top=Path(cwd or '.'))
+    required = verification.required_kinds(profile, plan)
+    have = evidence.successful_kinds(cwd) if required else {}
     missing = [k for k in required if k not in have]
     if missing:
-        hint = {'build': 'ros2-gate run -- colcon build --packages-select <pkg>',
-                'test': 'ros2-gate run -- colcon test --packages-select <pkg>'}
-        return Decision(BLOCK, 'G2', 'no successful ' + ' and '.join(missing) + ' evidence for the '
-                                     'current tree; run ' + '; '.join(hint[k] for k in missing)
-                                     + ' and then push')
+        return Decision(BLOCK, 'G2', _missing_evidence(missing, plan))
     return Decision(ALLOW)
+
+
+def _missing_evidence(missing: List[str], plan: verification.Plan) -> str:
+    """The G2 message: what is missing, and the commands of this repository that provide it."""
+    text = 'no successful ' + ' and '.join(missing) + ' evidence for the current tree; '
+    known = [plan.methods_for(k)[0] for k in missing if plan.methods_for(k)]
+    unknown = [k for k in missing if not plan.methods_for(k)]
+    if known:
+        text += ('`ros2-gate verify-plan` prints the commands that fit this machine; for this '
+                 f'{plan.kind} repository run '
+                 + '; '.join(f'ros2-gate run -- {m.command}' for m in known)
+                 + ' and then push')
+    if unknown:
+        text += ('; ' if known else '') + (
+            f'ros2-gate knows no {" or ".join(unknown)} command for this repository, so the '
+            f'human pushes, or commits a {verification.DECLARATION} that names the commands '
+            '(`ros2-gate verify-plan` shows what was found)')
+    return text
 
 
 def _gh_api_is_mutation(args: List[str]) -> bool:
