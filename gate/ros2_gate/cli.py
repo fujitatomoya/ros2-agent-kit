@@ -116,7 +116,15 @@ def cmd_receipt(args, prof) -> int:
     return PASS
 
 
+def cmd_check_push(args, prof, cwd, identities) -> int:
+    """G2 on demand, for a human and for a program that pushes in place of ``git push``."""
+    return _emit(guard.check_push(prof, identities, cwd, base=args.base), args.json)
+
+
 def _read(path: str) -> str:
+    """The text of a file, or of standard input for ``-``, so a caller needs no file."""
+    if path == '-':
+        return sys.stdin.read()
     with open(path, encoding='utf-8', errors='replace') as fh:
         return fh.read()
 
@@ -592,15 +600,20 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('receipt', help='print the Checked-by trailer for a commit made in this '
                                    'session, or nothing where the profile asks for none')
 
+    sp = sub.add_parser('check-push', help='say whether the branch may be pushed: every commit '
+                                           'since the merge base, and the evidence for the '
+                                           'current tree (G2)')
+    sp.add_argument('--base', help='base ref (default: merge base with the target branch)')
+
     sp = sub.add_parser('check-pr-body', help='validate a PR body file against the template (G4)')
-    sp.add_argument('file')
+    sp.add_argument('file', help='the body file, or - for standard input')
     sp.add_argument('--template', help='template file (default: discovered)')
     sp.add_argument('--issue', type=int, help='issue number the PR must reference')
     sp.add_argument('--draft', action='store_true',
                     help='sections the human writes may still be empty (warnings, not errors)')
 
     sp = sub.add_parser('check-issue-body', help='validate an issue body file against a form (G4)')
-    sp.add_argument('file')
+    sp.add_argument('file', help='the body file, or - for standard input')
     sp.add_argument('--template', help='issue template name (bug_report) or path')
     sp.add_argument('--draft', action='store_true',
                     help='sections the human writes may still be empty (warnings, not errors)')
@@ -690,6 +703,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_range(args, prof, cwd, identities)
         if args.cmd == 'receipt':
             return cmd_receipt(args, prof)
+        if args.cmd == 'check-push':
+            return cmd_check_push(args, prof, cwd, identities)
         if args.cmd == 'check-pr-body':
             return cmd_check_pr_body(args, prof, cwd)
         if args.cmd == 'check-issue-body':

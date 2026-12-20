@@ -35,6 +35,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
 from . import distros, docs, evidence, gitinfo, size, verification
+from .findings import Report
 from .identities import AgentIdentities
 from .profile import Profile
 
@@ -400,20 +401,20 @@ def _commit_size_note(info: dict, profile: Profile, cwd: Optional[str]) -> Decis
     return Decision(ALLOW, size.GATE, advice=advice, advice_gate=size.GATE)
 
 
-def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentities,
-                    cwd: Optional[str]) -> Decision:
-    """G2: every commit since the merge base passes, and evidence exists for the current tree."""
-    if any(a in ('--dry-run', '-n', '--delete', '-d', '--tags') for a in args):
-        return Decision(ALLOW)
-    if not gitinfo.is_repository(cwd):
-        return Decision(ALLOW)
-    base = commit_checks.default_base(profile, cwd)
-    if base is not None:
-        report = commit_checks.check_range(profile, identities, base=base, cwd=cwd)
-        if not report.ok:
-            first = next(f for f in report.findings if f.level == 'error')
-            return Decision(BLOCK, 'G2', f'a commit on this branch fails G1: {first.message}'
-                                         + (f' (fix: {first.fix})' if first.fix else ''))
+def check_push(profile: Profile, identities: AgentIdentities, cwd: Optional[str] = None,
+               base: Optional[str] = None) -> Report:
+    """G2 as a report: the commits since the merge base, and the evidence for the current tree.
+
+    This is what ``git push`` is held to. A program that pushes for the agent, such as a
+    gateway that keeps the credentials, asks here before it does.
+    """
+    report = Report()
+    if base is None:
+        base = commit_checks.default_base(profile, cwd)
+    if base is None:
+        report.info('G2', 'no base branch was found, so the commits were not checked')
+    else:
+        report.extend(commit_checks.check_range(profile, identities, base=base, cwd=cwd))
     try:
         plan = verification.plan(cwd, profile)
     except (gitinfo.GitError, OSError):
@@ -421,9 +422,15 @@ def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentiti
     required = verification.required_kinds(profile, plan)
     have = evidence.successful_kinds(cwd) if required else {}
     missing = [k for k in required if k not in have]
+    for kind in required:
+        if kind in have:
+            report.info('G2', f"{kind} evidence for the current tree: {have[kind].get('command')}")
     if missing:
-        return Decision(BLOCK, 'G2', _missing_evidence(missing, plan))
-    return _documentation_advice(Decision(ALLOW), profile, cwd)
+        message, fix = _missing_evidence(missing, plan)
+        report.error('G2', message, fix=fix)
+    elif not required:
+        report.info('G2', 'the profile and this repository require no evidence before a push')
+    return report
 
 
 def _documentation_advice(decision: Decision, profile: Profile, cwd: Optional[str]) -> Decision:
@@ -448,22 +455,40 @@ def _opens_pull_request(tokens: List[str]) -> bool:
     return [t for t in tokens[1:] if not t.startswith('-')][:2] == ['pr', 'create']
 
 
-def _missing_evidence(missing: List[str], plan: verification.Plan) -> str:
-    """The G2 message: what is missing, and the commands of this repository that provide it."""
-    text = 'no successful ' + ' and '.join(missing) + ' evidence for the current tree; '
+def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentities,
+                    cwd: Optional[str]) -> Decision:
+    """G2: every commit since the merge base passes, and evidence exists for the current tree."""
+    if any(a in ('--dry-run', '-n', '--delete', '-d', '--tags') for a in args):
+        return Decision(ALLOW)
+    if not gitinfo.is_repository(cwd):
+        return Decision(ALLOW)
+    report = check_push(profile, identities, cwd)
+    if report.ok:
+        return _documentation_advice(Decision(ALLOW), profile, cwd)
+    first = next(f for f in report.findings if f.level == 'error')
+    if first.gate == commit_checks.GATE:
+        return Decision(BLOCK, 'G2', f'a commit on this branch fails G1: {first.message}'
+                                     + (f' (fix: {first.fix})' if first.fix else ''))
+    return Decision(BLOCK, 'G2', f'{first.message}; {first.fix}')
+
+
+def _missing_evidence(missing: List[str], plan: verification.Plan) -> Tuple[str, str]:
+    """The G2 finding: what is missing, and the commands of this repository that provide it."""
+    message = 'no successful ' + ' and '.join(missing) + ' evidence for the current tree'
+    fix = ''
     known = [plan.methods_for(k)[0] for k in missing if plan.methods_for(k)]
     unknown = [k for k in missing if not plan.methods_for(k)]
     if known:
-        text += ('`ros2-gate verify-plan` prints the commands that fit this machine; for this '
-                 f'{plan.kind} repository run '
-                 + '; '.join(f'ros2-gate run -- {m.command}' for m in known)
-                 + ' and then push')
+        fix += ('`ros2-gate verify-plan` prints the commands that fit this machine; for this '
+                f'{plan.kind} repository run '
+                + '; '.join(f'ros2-gate run -- {m.command}' for m in known)
+                + ' and then push')
     if unknown:
-        text += ('; ' if known else '') + (
+        fix += ('; ' if known else '') + (
             f'ros2-gate knows no {" or ".join(unknown)} command for this repository, so the '
             f'human pushes, or commits a {verification.DECLARATION} that names the commands '
             '(`ros2-gate verify-plan` shows what was found)')
-    return text
+    return message, fix
 
 
 def _gh_api_is_mutation(args: List[str]) -> bool:
