@@ -179,6 +179,31 @@ A repository states its own numbers in the `.ros2-gate.json` it tracks, where `n
 The gate reads that file from the base branch, so a pull request cannot raise its own limit.
 The note at a commit reaches Claude Code and Codex; Gemini CLI has no way to add context from that hook, and gets the confirmation and the skills.
 
+## Receipt on a commit
+
+A commit made through the kit says so in one trailer, which `ros2-gate receipt` prints and the `commit` skill adds:
+
+```text
+Assisted-by: Claude:claude-fable-5-2 [Claude Code]
+Checked-by: ros2-gate:0.4.1 [osra-ros2]
+Signed-off-by: Jane Developer <jane@example.com>
+```
+
+It names the version of the gate and the profile whose rules the session enforced.
+It is a statement by the contributor and not a signature.
+The hooks, the gate, and any key the kit could hold all run on the contributor's machine, so nothing made there can prove to a maintainer how a commit was made.
+The proof is the gate running in the CI of the target repository, see [Enforcement without an agent](#enforcement-without-an-agent).
+There `check-range` checks every commit, with or without a receipt, and holds a commit to the receipt it carries:
+
+- A receipt that does not have the format fails the check.
+- A receipt that names another profile is a warning.
+  It shows, for example, a fork without the `upstream` remote, where the kit applied the rules of `generic-dco` or `app`.
+- A commit that carries a receipt and fails the check gets a warning that the receipt does not hold.
+
+A receipt is never required, so a contribution made by hand or with another tool passes the same check.
+The `app` profile writes none.
+The reasoning and the alternatives, such as a signing key and a signed attestation from CI, are in [section 6.7 of the design](design/ros2-agent-kit-design.md).
+
 ## Install
 
 Claude Code:
@@ -233,7 +258,9 @@ For contributors on any other tool, and for CI:
 ```
 
 Or without pre-commit: `python3 gate/ros2-gate install-hooks` writes `commit-msg` and `pre-push` hooks into the current repository.
+
 The action checks the commits, and measures the pull request with `check-size`: a large one gets a warning annotation, and the job fails only under a profile that denies it.
+It writes the report on the commits into the job summary, so the `ros2-gate` check on a pull request shows each finding and how many commits carry a receipt.
 
 ## Running the gate by hand
 
@@ -241,7 +268,8 @@ The action checks the commits, and measures the pull request with `check-size`: 
 python3 gate/ros2-gate profile                      # which rules apply here, and why
 python3 gate/ros2-gate doctor                       # prerequisites and setup hints
 python3 gate/ros2-gate verify-plan                  # how to build and test here: environments and commands
-python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format
+python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format, receipt
+python3 gate/ros2-gate receipt                      # the Checked-by trailer for a commit made in this session
 python3 gate/ros2-gate check-range                  # every commit since the merge base with rolling
 python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234
 python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report

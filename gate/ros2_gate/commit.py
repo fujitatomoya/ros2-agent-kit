@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""G1: commit identity, sign-off, and disclosure trailer checks."""
+"""G1: commit identity, sign-off, disclosure trailer, and receipt checks."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import re
 from typing import List, Optional, Tuple
 
 from . import gitinfo
+from . import receipt as receipt_mod
 from .findings import Report
 from .identities import AgentIdentities
 from .profile import Profile
@@ -152,15 +153,20 @@ def check_message(message: str, author_name: str, author_email: str,
             GATE,
             'no AI disclosure trailer; add one if an agent assisted with this commit',
             subject=subject)
+    report.extend(receipt_mod.check(trailers, profile, failed=not report.ok, subject=subject))
     return report
+
+
+def _check_commit_info(commit: gitinfo.Commit, profile: Profile,
+                       identities: AgentIdentities) -> Report:
+    label = f'{commit.sha[:10]} {commit.subject}'
+    return check_message(commit.message, commit.author_name, commit.author_email,
+                         profile, identities, subject=label)
 
 
 def check_commit(ref: str, profile: Profile, identities: AgentIdentities,
                  cwd: Optional[str] = None) -> Report:
-    commit = gitinfo.commit_info(ref, cwd)
-    label = f'{commit.sha[:10]} {commit.subject}'
-    return check_message(commit.message, commit.author_name, commit.author_email,
-                         profile, identities, subject=label)
+    return _check_commit_info(gitinfo.commit_info(ref, cwd), profile, identities)
 
 
 def check_message_file(path: str, profile: Profile, identities: AgentIdentities,
@@ -208,7 +214,14 @@ def check_range(profile: Profile, identities: AgentIdentities, base: Optional[st
     if not shas:
         report.info(GATE, f'no commits between {base[:10]} and {head}')
         return report
+    with_receipt = 0
     for sha in shas:
-        report.extend(check_commit(sha, profile, identities, cwd))
+        commit = gitinfo.commit_info(sha, cwd)
+        report.extend(_check_commit_info(commit, profile, identities))
+        with_receipt += bool(receipt_mod.find(parse_trailers(commit.message))[0])
     report.info(GATE, f'checked {len(shas)} commit(s) since {base[:10]}')
+    if with_receipt:
+        report.info(GATE, f'{with_receipt} of {len(shas)} commit(s) carry a ros2-gate receipt; '
+                          'a receipt is a statement by the contributor, and this run is what '
+                          'checks it')
     return report

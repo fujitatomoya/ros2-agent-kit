@@ -92,6 +92,8 @@ The kit therefore includes maintainer workflows as a third job, built on the sam
 6. Forking or replacing upstream maintainer tools such as `ros-ci-for-pr`; improvements go upstream.
 7. Storing or managing credentials; tokens and ci.ros2.org access stay in the user's environment.
 8. Triggering CI from GitHub comments, which needs workflows in the upstream repositories.
+9. Proving to a maintainer what ran on a contributor's machine.
+   The receipt of section 6.7 is a statement, and the CI of the target repository is the proof.
 
 ## 4. Design principles
 
@@ -176,8 +178,9 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | Subcommand | Purpose |
 | --- | --- |
 | `profile` | Detect the policy profile from the git remote and print the active rules |
-| `check-commit` | Validate sign-off, author identity, and `Assisted-by` trailer format |
+| `check-commit` | Validate sign-off, author identity, `Assisted-by` trailer format, and the receipt when the commit carries one |
 | `check-range` | Validate every commit between the merge base and `HEAD` |
+| `receipt` | Print the `Checked-by` trailer for a commit made in this session, or nothing where the profile asks for none, see section 6.7 |
 | `check-pr-body` | Validate a PR body file against the target repository's template |
 | `check-issue-body` | Validate an issue body file against the chosen issue template |
 | `run -- <cmd>` | Run a build, lint, or test command and record the result in the evidence ledger |
@@ -218,6 +221,7 @@ Profiles are JSON, not YAML, because the gate engine is standard-library Python 
       "commit_trailer": "recommended",
       "trailer_format": "Assisted-by: {agent}:{model} [{tools}]"
     },
+    "receipt": {"commit_trailer": "recommended"},
     "authorship": {
       "pr_description": "human",
       "issue_body": "human",
@@ -243,6 +247,8 @@ A profile written before this split, with the single `agent_may_post` flag, is r
 `branching.eol_target` takes the same three values for a branch or a pull request that targets a distribution past its end of life, see G8 in section 7.2.
 A profile without that rule is read as `allow`, and an unknown value as `deny`.
 `change_size.pull_request` takes the same three values for a pull request that changes more than `limit_lines`, and reads a missing rule and an unknown value the same way; `advise_lines` is the size from which a split is suggested, see G9 in section 7.2 and section 8.9.
+`receipt.commit_trailer` is `recommended` or `off`, and it says whether the kit writes the receipt of section 6.7 on a commit.
+A profile without that rule and an unknown value are read as `off`, and no value requires a receipt.
 
 Sources are referenced by id and described once in `policy/sources.json`, which carries the URL, the last-verified date, and the content hash for the watch job of section 11.2.
 The list of agent identities that may never author or sign off a commit lives in `policy/agent-identities.json`, shared by all profiles.
@@ -340,6 +346,80 @@ The third is `abi_status.py`, which reads the verdict of a pull request's ABI co
 The fourth is `pr_cleanup.py`, which asks GitHub whether the pull requests of the local branches were merged and prints the cleanup plan of section 8.8.
 It imports the gate's offline detection, so the dependency points from `tools/` to the gate and never back.
 
+### 6.7 The receipt on a commit
+
+A maintainer wants to see, before the review starts, that a contribution was made through the kit and by its procedure.
+The first idea is a signature on the commit, and here a signature proves nothing.
+A signature counts when the signer holds a key that the other side cannot use.
+Every part of the kit runs on the contributor's machine: the hooks, the gate, and any key the kit would hold.
+Whoever can switch the hooks off can also sign.
+
+| Mechanism | What it shows a maintainer |
+| --- | --- |
+| A key shipped with the kit | Nothing; the kit is public, so the key is public |
+| A key made for each installation | That one machine signed, and the machine is the contributor's; no maintainer has a list of keys to compare with |
+| A digest of the gate results in the commit | Nothing more than a plain trailer; anyone who reads the gate can compute it |
+| The contributor's own commit signature with GPG, SSH, or gitsign | Who made the commit, not how |
+| A trailer on the commit | That the contributor says so |
+| The gate, run by the CI of the target repository | That the rules hold for these commits, on a machine the contributor does not control |
+
+Only the last row is proof, and the kit has it already as tier C.
+So the kit does not sign.
+It writes a receipt, which is a statement, and the check on the pull request is what a maintainer trusts.
+
+**The statement.**
+`ros2-gate receipt` prints one trailer, and the `commit` skill adds it to every commit the agent makes:
+
+```text
+Fix lifetime of subscription callback group
+
+Assisted-by: Claude:claude-fable-5-2 [Claude Code]
+Checked-by: ros2-gate:0.4.1 [osra-ros2]
+Signed-off-by: Jane Developer <jane@example.com>
+```
+
+It says that `ros2-gate` of this version checked the commit under this profile, in the session that made it: G1 on the `git commit` command, and `check-commit` on the result.
+The gate composes the line, so the agent copies the version and the profile and does not recall them.
+The trailer stands in a commit that the human signs off, next to the DCO sign-off and the `Assisted-by` trailer, and it works like them: it costs nothing to write, and a false one is the contributor's own false statement.
+
+**The check.**
+`check-commit` and `check-range` read the receipt and hold the commit to it, in the `commit-msg` git hook, before a push, and in CI.
+
+| Finding | Level | Meaning |
+| --- | --- | --- |
+| The receipt does not have the format | Error | It was typed by hand |
+| The receipt names another profile than the one the check runs under | Warning | The session enforced other rules, see below |
+| The commit carries a receipt of this profile and fails G1 | Warning, next to the error | The trailer was added without the gates running, or the rules changed since that version |
+
+The second finding is the one that only a receipt can give.
+A fork without the `upstream` remote does not match `github.com/ros2/*`, so the kit applies `generic-dco` or `app` there, and those profiles let the agent write the description and post it.
+The commits of such a session pass G1 all the same, and nothing else in them shows which rules the session followed.
+`check-range` ends with the number of commits that carry a receipt, and the CI action writes the whole report into the job summary, so the `ros2-gate` check on the pull request is the place where a maintainer reads it.
+A `Checked-by` trailer that names a person or another tool is left alone.
+
+**What it does not say.**
+The receipt is written at the commit, so it is silent on what comes later: the evidence at the push (G2), the confirmation of the submission (G3), and the body of the pull request (G4).
+Those have no outside proof either.
+The CI of the repository builds and tests for itself, and the description is judged by the maintainer who reads it.
+
+**Never required.**
+`receipt.commit_trailer` in the profile is `recommended` or `off`, and there is no `required`.
+A required receipt would lock out the contributors who work by hand or with another tool, against goal 4, and it would stop nobody else, because the line can be typed.
+A commit without a receipt that passes the check in CI is as good as one with it.
+`osra-ros2` and `generic-dco` recommend the receipt, and `app` turns it off, because the user's own project has no maintainer to tell.
+A receipt is no reason to review less.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| git notes for the receipt | They are not pushed by default, and GitHub does not show them |
+| The kit named in the `[tools]` field of `Assisted-by` | It ties the receipt to the disclosure, leaves no place for the profile, and cannot be turned off on its own |
+| A marker in the pull request body | The body is the human's text, and the check on the pull request already speaks for the whole range |
+| A hook that adds the trailer to the command or to the message | Gates never rewrite a command or a file silently; the agent adds the line, and the gate checks it |
+| A signed attestation of the gate report, made by the CI workflow with Sigstore | It is the one real signature, by the identity of the workflow. A pull request from a fork runs with a read-only token that cannot store an attestation, so it needs a second, privileged workflow, and the check run already puts the same fact on the pull request. It is left until somebody needs the verdict outside GitHub. |
+| A profile rule that requires signed commits | It answers who made the commit, which the DCO sign-off and its match with the author already cover; it can become a rule of its own |
+
 ## 7. Components
 
 ### 7.1 Skills
@@ -352,7 +432,7 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 | Skill | What it does | Milestone |
 | --- | --- | --- |
 | `contribute-preflight` | Identify repository and profile, confirm the issue is still valid and the approach is agreed, size up the change and say when a discussion or a split comes first, branch from `rolling` | M1 |
-| `commit` | Meaningful commits, sign-off, `Assisted-by` trailer, separate commit for file moves | M1 |
+| `commit` | Meaningful commits, sign-off, `Assisted-by` trailer, the receipt of section 6.7, separate commit for file moves | M1 |
 | `pr-prepare` | Build the PR packet, see section 8.2 | M1 |
 | `issue-report` | Choose the tracker, search duplicates, gather environment facts, see section 8.3 | M1 |
 | `review-respond` | Explain review comments and implement code changes; never drafts replies | M2 |
@@ -421,7 +501,7 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 
 | ID | Trigger | Check | Default |
 | --- | --- | --- | --- |
-| G1 | `git commit` | Sign-off present and equal to the commit author; author is not an agent identity; `--no-verify` is rejected; `Assisted-by` format when the trailer is present | Block |
+| G1 | `git commit` | Sign-off present and equal to the commit author; author is not an agent identity; `--no-verify` is rejected; `Assisted-by` format when the trailer is present; the receipt of section 6.7 when the commit carries one | Block |
 | G2 | `git push` | `check-range` passes; the evidence that the repository can produce exists for the current tree | Block |
 | G3 | `gh pr create`, `gh issue create`, any `gh` comment, review, edit, close, or merge command, and any mutating `gh api` call | A submission, meaning a command that creates or changes a pull request or an issue, runs only after the human confirms it; a comment or a review is not allowed for the agent | Confirm for a submission, block for a comment or a review |
 | G4 | `PR_BODY.md` or `ISSUE_BODY.md` written | Template sections present; description and disclosure filled; no placeholder left; `Fixes #` present when an issue exists | Block |
@@ -552,6 +632,7 @@ Assisted-by: Claude:claude-fable-5-2
 `Assisted-by` is the preferred form, and the kit uses it whenever it writes a trailer itself.
 A harness-default `Co-Authored-By: <model>` trailer is also accepted.
 The gate neither rejects nor rewrites it.
+Below the disclosure the kit adds its receipt, `Checked-by: ros2-gate:{version} [{profile}]`, which section 6.7 describes.
 
 ### 8.5 Mainline process rules encoded in skills
 
@@ -989,6 +1070,7 @@ The project is kept ready for donation from the first commit:
 | --- | --- | --- |
 | Gate engine | Unit tests with fixture commits, PR bodies, and issue bodies | Every PR |
 | Hook adapters | Recorded stdin payloads per harness | Every PR |
+| Receipt | Unit tests: the line and its parsing, the mode of each profile, a trailer of somebody else, every finding of section 6.7 on a message and on a range in a temporary repository, the subcommand | Every PR |
 | Verification plan | Unit tests with a fixture repository of every kind, including the layout of `ros2_documentation`, and a container engine replaced by canned answers | Every PR |
 | Verification plan, live | `evals/verify_plan_check.py` on real checkouts of the maintainer's machine, a core repository in a workspace and `ros2_documentation`; with `--run` it builds and tests and expects G2 to be satisfied | Every release |
 | Package detection | Unit tests with recorded API fixtures: nested packages, files outside any package, deleted files, fork heads, deleted forks, truncated trees | Every PR |
@@ -1020,6 +1102,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - Releases are tagged and signed, and Codex users re-review hooks on each update by design.
 - The evidence ledger stays local and is never uploaded.
 - The size check reads line counts, paths, and `package.xml` files; a path is data in a message and never part of a command, and the numbers of a repository come from the base commit, so a branch cannot raise its own limit.
+- The receipt on a commit is a statement by the contributor and not a signature: the kit holds no key, no profile can require a receipt, and the run of the gate in the CI of the target repository is the proof.
 - The verification plan reads repository files as data: a package name must match a fixed pattern before it reaches a command line, every printed command is shell-quoted, and commands found in workflow files are shown as hints and never run or proposed for running.
 - The environment inspection asks a container engine only when its endpoint is local, and runs one fixed, read-only probe in a container that already has the repository mounted.
 
@@ -1103,6 +1186,9 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-20 | The default numbers are 500 lines for the suggestion and 1000 for the confirmation, in every profile. They are the kit's reading, not an upstream rule: of the last 300 changes merged into each of `rclcpp`, `rcl`, `rclpy`, and `ros2cli`, 59 of 1200 are over 500 lines and 16 over 1000, and other projects draw the line at the same places. A repository replaces them in a tracked `.ros2-gate.json`, read from the base commit. |
 | 2026-12-20 | Tests and documentation count like code, because a reviewer reads them, and the output shows the kinds so that a large test suite is visible as one. Generated, vendored, and binary files and pure moves do not count; a repository marks generated files with the `linguist-generated` attribute that GitHub already uses, so the kit adds no list of its own. |
 | 2026-12-20 | Whether a change needs a discussion before it is written is decided by the agent with a skill, not by a gate, because it has to be decided before any code exists. The gate adds what it can see afterwards: the public headers and interface files that change, and a new package. The agent says that a discussion is needed and prepares the facts; the post is the human's. |
+| 2026-12-20 | The kit does not sign commits. Everything that could sign runs on the contributor's machine, so a signature made there proves nothing to a maintainer. A commit made through the kit carries a receipt instead, the trailer `Checked-by: ros2-gate:{version} [{profile}]`, which is a statement under the human's sign-off. `check-commit` and `check-range` hold the commit to it, and their run in the CI of the target repository is the proof. |
+| 2026-12-20 | No profile can require a receipt, because a required trailer locks out the contributors who do not use the kit and stops nobody who types it. `osra-ros2` and `generic-dco` recommend it, and `app` turns it off. A receipt that names another profile than the check is a warning, because it shows a session that enforced other rules, such as a fork without the `upstream` remote. |
+| 2026-12-20 | The CI action writes its report into the job summary, where a maintainer reads it on the pull request. This repository's own CI calls the action with `generic-dco`, the profile a session here detects, instead of forcing `osra-ros2`, so that a receipt and the check name the same profile; the two profiles have the same rules for a commit. |
 
 ### 16.2 Open
 

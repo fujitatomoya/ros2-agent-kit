@@ -4,7 +4,7 @@ This extension enforces the ROS 2 contribution rules through hooks and provides 
 Under a repository in the `ros2` GitHub organization:
 
 - Commits are authored and signed off by the human contributor (`git commit -s`), never by an agent identity.
-  Add `Assisted-by: {agent}:{model}` as a trailer when you helped.
+  Add `Assisted-by: {agent}:{model}` as a trailer when you helped, and below it the line that `python3 gate/ros2-gate receipt` prints.
 - A command that opens or changes a pull request or an issue needs the human's confirmation.
   This extension cannot show a confirmation prompt from a hook, so prepare the text in a local file, show the exact command, and let the human run it.
 - You do not post comments or reviews; replies are the human's to write by hand and to post.

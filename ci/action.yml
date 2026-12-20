@@ -21,8 +21,23 @@ runs:
       run: |
         profile_arg=""
         if [ -n "${{ inputs.profile }}" ]; then profile_arg="--profile ${{ inputs.profile }}"; fi
+        report="$(mktemp)"
+        status=0
         python3 "${{ github.action_path }}/../gate/ros2-gate" $profile_arg check-range \
-          --base "${{ inputs.base }}" --head "${{ inputs.head }}"
+          --base "${{ inputs.base }}" --head "${{ inputs.head }}" > "$report" 2>&1 || status=$?
+        cat "$report"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          # The report is what a maintainer reads on the pull request. Commit subjects are the
+          # contributor's text, so a backquote in one must not end the code block.
+          {
+            echo '### ros2-gate'
+            echo
+            echo '```text'
+            tr '`' "'" < "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$status"
     - name: measure the change with ros2-gate
       shell: bash
       run: |

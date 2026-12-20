@@ -7,7 +7,7 @@
 #       - id: ros2-gate-pre-push
 - id: ros2-gate-commit-msg
   name: ros2-gate check-commit
-  description: DCO sign-off matching the author, no agent identity, Assisted-by format.
+  description: DCO sign-off matching the author, no agent identity, Assisted-by format, receipt format.
   entry: gate/ros2-gate check-commit --message-file
   language: script
   stages: [commit-msg]
