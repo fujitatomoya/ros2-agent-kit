@@ -20,6 +20,9 @@
       "commit_trailer": "optional",
       "trailer_format": "Assisted-by: {agent}:{model} [{tools}]"
     },
+    "receipt": {
+      "commit_trailer": "off"
+    },
     "authorship": {
       "pr_description": "any",
       "issue_body": "any",

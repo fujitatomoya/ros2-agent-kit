@@ -36,12 +36,23 @@ git commit -s -F - <<'MSG'
 <why, and anything a reviewer needs to know; wrap at 72 columns>
 
 Assisted-by: <agent>:<model> [<tools>]
+Checked-by: ros2-gate:<version> [<profile>]
 MSG
 ```
 
 - `-s` adds the `Signed-off-by` line from the git identity; never type a sign-off by hand and never sign off as an agent.
 - Add `Assisted-by: {agent}:{model} [{tools}]` on every commit you helped with, for example `Assisted-by: Claude:claude-fable-5-1 [Claude Code]`.
   A harness-generated `Co-Authored-By: <model>` trailer is accepted too, but `Assisted-by` is the preferred form.
+- The `Checked-by` line is the kit's receipt.
+  Take it from the gate and add it unchanged below `Assisted-by`:
+
+  ```bash
+  python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" receipt
+  ```
+
+  When the command prints nothing, the profile asks for no receipt, and the commit carries none.
+  Never write the line from memory, and never add it to a commit that was not made in this session, such as a cherry-pick of somebody else's commit.
+  It is a statement that the human signs off, not a proof; the CI of the repository checks the commit either way.
 - Never pass `--no-verify`; the hooks are the point.
 - Put file moves and renames in their own commit so review diffs stay readable.
 - Keep one logical change per commit; small commits are easier to review and to backport.
