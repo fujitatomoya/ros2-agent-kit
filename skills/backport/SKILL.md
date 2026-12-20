@@ -49,6 +49,8 @@ git cherry-pick -x <merge-or-squash-commit-sha>
 - Resolve conflicts minimally and say in the summary what differed from `rolling`.
 - Keep the original author and sign-off, and add the human's own sign-off to the cherry-picked commit before anyone has seen it.
 - Build and test on that distribution's branch, through `ros2-gate run --`.
+- The documentation of a distribution is the branch of that name in `ros2/ros2_documentation`.
+  `ros2-gate docs-impact` compares a backport branch with its distribution and searches those pages; see `docs-sync`.
 
 ## 3. PR
 

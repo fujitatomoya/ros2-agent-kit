@@ -58,6 +58,15 @@ It finds the kind of repository and the environment that can build and test it, 
 G2 requires this evidence at the push: a build and the tests for colcon packages, and for another kind of repository what it can produce.
 A failing test is fixed or reported, not left out.
 
+Then look at the documentation, which is as much a part of the change as its tests:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" docs-impact
+```
+
+It names what the branch changes for a user and the pages of the repository that mention it.
+Update the `README.md` and the pages under `doc/` in the same branch, as `docs-sync` describes, or tell the human why none of them changes.
+
 ## 4. Write `.ros2-agent-kit/PR_BODY.md`
 
 Use `.github/PULL_REQUEST_TEMPLATE.md` when the repository has one, and keep every heading in order.
