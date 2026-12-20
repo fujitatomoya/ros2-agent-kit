@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import datetime
+import tempfile
 import unittest
 
 from tests import helpers
@@ -38,8 +39,12 @@ class Segments(unittest.TestCase):
 
 class GhPosting(unittest.TestCase):
 
+    # A directory outside any repository: G9 measures the branch around the command, and these
+    # tests are about G3 alone, whatever branch the test run itself is on.
+    nowhere = tempfile.mkdtemp(prefix='ros2gate-norepo-')
+
     def check(self, cmd, prof=OSRA):
-        return guard.guard(cmd, prof, IDS)
+        return guard.guard(cmd, prof, IDS, cwd=self.nowhere)
 
     def test_read_only_gh_allowed(self):
         for cmd in ('gh pr view 123', 'gh pr list', 'gh pr diff 1', 'gh issue view 5',
