@@ -7,7 +7,7 @@ It targets Claude Code, Codex, and Gemini CLI from one source tree.
 It covers three jobs: building ROS 2 applications, contributing issues and pull requests to the ROS 2 mainline, and recurring maintainer work such as launching CI on ci.ros2.org.
 
 Its distinguishing feature is contribution compliance.
-It encodes the DCO sign-off, the OSRF generative-tools policy, and the upstream PR and issue templates as machine-checkable rules, and enforces them before anything reaches a maintainer.
+It encodes the DCO sign-off, the OSRF generative-tools policy, the upstream PR and issue templates, and the size of a pull request as machine-checkable rules, and enforces them before anything reaches a maintainer.
 
 This is a personal project of a ROS 2 maintainer.
 It is not an official ROS project.
@@ -26,6 +26,7 @@ A skill loads when your request matches it, and a gate steps in where a program 
 | "colcon build fails, fix it" | `build-fix` | The first real error and the smallest fix |
 | "Fix issue #1234 in rclcpp" | `contribute-preflight` | The issue checked, and a branch from `rolling` |
 | "Commit this" | `commit` | Your name, your sign-off, an `Assisted-by` trailer |
+| "This branch got big, how do I split it" | `pr-split` | The size by package, a series of small pull requests, and what to discuss first |
 | "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
 | "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
 | "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
@@ -54,9 +55,9 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | --- | --- |
 | Policy | Profiles in `policy/`, selected by the git remote: `osra-ros2` for `github.com/ros2/*`, `generic-dco` for other DCO projects, `app` for your own code |
 | Gate engine | `ros2-gate`: the checks behind every hook, git hook, and CI job |
-| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
+| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-split`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
 | Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
-| Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool |
+| Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool; the action also measures the size of the pull request |
 | Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
 | Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/pr_cleanup.py` finds what merged pull requests left in the clone and prints the plan to remove it; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
@@ -74,12 +75,14 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | G6 | The agent edits a C++, Python, CMake, XML, or documentation file | The ament linter for that file type when installed, otherwise 100 columns, tabs, one sentence per line | Advise |
 | G7 | The agent ends its turn | A claim such as "all tests pass" without a matching successful entry in the evidence ledger | Advise |
 | G8 | The agent creates a branch from, or opens a pull request against, the branch of a ROS 2 distribution that is past its end of life | The `eol` date of that distribution in `policy/distributions.json` has passed; the message gives the date and the active distributions, so the work stops before it starts | Block |
+| G9 | The agent runs `gh pr create`, and before that `git commit` | The pull request changes more lines than the profile takes as reviewable, 1000 by default; the commit that takes the branch over 500 or 1000 lines gets a note that tells the agent to propose a split to you | Confirm for the pull request, advise at the commit |
 
 G3 follows the OSRF policy: you write the description and the replies, and you stay responsible for what is submitted.
 It confirms through the harness's own permission prompt, which today only Claude Code can show from a hook.
 In Codex, Gemini CLI, and Claude Code's bypass-permissions mode it blocks the command and gives it to you to run, so nothing is submitted unconfirmed.
 The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post, and G8 asks you to confirm instead of blocking.
 G8 only looks at commands that start work: checking out or comparing an end-of-life branch stays allowed.
+G9 asks under every profile, and its reason joins the one of G3 in the same prompt.
 
 ## Evidence ledger
 
@@ -135,6 +138,47 @@ A repository of a kind the gate does not know keeps the full rule of its profile
 The file counts only when it is tracked, so the declaration is reviewed like any other change and is not a way around the gate.
 `verify-plan` asks a container engine only when it is local, runs one read-only probe in each container that has the repository, and writes nothing.
 
+## Small pull requests
+
+A pull request of thousands of lines takes more time than a maintainer has, and an agent writes one in an afternoon.
+The ROS 2 guide says to [keep patches small](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Making-a-PR.html), and to [discuss larger changes and changes to APIs](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing.html) before starting.
+The kit turns both into something an agent cannot overlook.
+
+| When | What happens |
+| --- | --- |
+| Before any code | `contribute-preflight` and `pr-split` size up the request: a larger change or an API change goes to the issue and to ROS Discourse first, and a change that will be large is planned as a series |
+| At a commit | G9 adds a note to the commit that takes the branch over 500 lines, and again over 1000, so the agent tells you and proposes a split before more is built on it |
+| At `gh pr create` | Over 1000 lines G9 asks you to confirm, with the numbers and where to split |
+| In CI | `ci/action.yml` puts the same warning on the pull request, whatever tool the contributor used |
+
+`ros2-gate check-size` prints the numbers at any time; an example, shortened:
+
+```text
+base: upstream/rolling at ce9fd4adb9; measured: the working tree
+changed: 1840 lines (1512 added, 328 removed) in 37 files
+  by kind: code 980, tests 610, documentation 250
+  by package, in the order they build: rcl_interfaces 120, rclcpp 1180, rclcpp_action 540
+limits (profile osra-ros2): a split is suggested from 500 lines, a pull request has a limit of 1000 lines
+warning (G9): the change is 1840 lines, over the 1000 that profile osra-ros2 sets as the limit of a pull request
+    fix: propose a split to the human before more is built on it: one pull request per package in the order they build: rcl_interfaces (120), then rclcpp (1180), then rclcpp_action (540); the pr-split skill has the steps; the human confirms a pull request of this size
+note (G9): it changes 6 public header or interface files (rclcpp/include/rclcpp/node.hpp, ...) and removes 41 lines from them, which can break users
+```
+
+Added and removed lines both count, in code, tests, and documentation.
+A file that only moved, a binary, a lock file, a vendored directory, and a file that `.gitattributes` marks `linguist-generated` do not count.
+The packages are listed in the order they build, read from their `package.xml` files, because that is the order in which a series can be merged.
+
+The numbers are the kit's defaults, not an upstream rule: of the last 300 changes merged into each of `rclcpp`, `rcl`, `rclpy`, and `ros2cli`, about 5 in 100 are over 500 lines and about 1 in 100 over 1000.
+A large pull request is sometimes right, for generated code or one mechanical change, so G9 asks and never blocks.
+A repository states its own numbers in the `.ros2-gate.json` it tracks, where `null` switches a number off:
+
+```json
+{"change_size": {"advise_lines": 800, "limit_lines": 2000}}
+```
+
+The gate reads that file from the base branch, so a pull request cannot raise its own limit.
+The note at a commit reaches Claude Code and Codex; Gemini CLI has no way to add context from that hook, and gets the confirmation and the skills.
+
 ## Install
 
 Claude Code:
@@ -189,6 +233,7 @@ For contributors on any other tool, and for CI:
 ```
 
 Or without pre-commit: `python3 gate/ros2-gate install-hooks` writes `commit-msg` and `pre-push` hooks into the current repository.
+The action checks the commits, and measures the pull request with `check-size`: a large one gets a warning annotation, and the job fails only under a profile that denies it.
 
 ## Running the gate by hand
 
@@ -202,6 +247,7 @@ python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234
 python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report
 python3 gate/ros2-gate guard -- gh pr create        # allow, block, or ask you to confirm, with the reason
 python3 gate/ros2-gate check-target upstream/kilted # is this branch a distribution past its end of life
+python3 gate/ros2-gate check-size                   # how large is this change, and where can it be split
 python3 gate/ros2-gate distributions                # every distribution, active or end of life
 python3 gate/ros2-gate merged-branches              # local branches whose work is already in a base branch
 python3 gate/ros2-gate lint-file src/node.cpp       # fast advisory style check

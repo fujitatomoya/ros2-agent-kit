@@ -1,5 +1,5 @@
 name: ros2-gate
-description: Run ros2-agent-kit's ros2-gate on the commits of a pull request (tier C enforcement).
+description: Run ros2-agent-kit's ros2-gate on the commits and the size of a pull request (tier C enforcement).
 inputs:
   profile:
     description: Policy profile id to force (osra-ros2, generic-dco, app). Empty means detect from the remote.
@@ -23,3 +23,16 @@ runs:
         if [ -n "${{ inputs.profile }}" ]; then profile_arg="--profile ${{ inputs.profile }}"; fi
         python3 "${{ github.action_path }}/../gate/ros2-gate" $profile_arg check-range \
           --base "${{ inputs.base }}" --head "${{ inputs.head }}"
+    - name: measure the change with ros2-gate
+      shell: bash
+      run: |
+        # G9: a warning on the pull request when it is large; it fails only under a profile
+        # that denies a pull request over its limit.
+        profile_arg=""
+        if [ -n "${{ inputs.profile }}" ]; then profile_arg="--profile ${{ inputs.profile }}"; fi
+        status=0
+        out="$(python3 "${{ github.action_path }}/../gate/ros2-gate" $profile_arg check-size \
+          --base "${{ inputs.base }}" --head "${{ inputs.head }}")" || status=$?
+        echo "$out"
+        echo "$out" | sed -n 's/^\(warning\|error\) (G9): /::\1 title=ros2-gate G9::/p'
+        exit $status
