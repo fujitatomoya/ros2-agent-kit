@@ -21,6 +21,8 @@ G1 is on ``git commit``, G2 on ``git push``, G3 on ``gh`` commands that write to
 G8 on a new branch or a pull request that targets a distribution past its end of life, and G9
 on a pull request that is too large to review, with a note at the commit that takes the branch
 over a number of the profile.
+G10 adds a note to ``git push`` and ``gh pr create`` when the branch changes what users see
+and no documentation search is recorded; it is advice and changes no decision.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
-from . import distros, evidence, gitinfo, size, verification
+from . import distros, docs, evidence, gitinfo, size, verification
 from .identities import AgentIdentities
 from .profile import Profile
 
@@ -76,7 +78,8 @@ class Decision:
     gate: Optional[str] = None
     reason: Optional[str] = None
     command: Optional[str] = None
-    advice: Optional[str] = None  # a note for the agent on a command that is allowed (G9)
+    advice: Optional[str] = None       # a note for the agent that stops nothing
+    advice_gate: Optional[str] = None  # the gate of the note, when it is not ``gate``
 
     @property
     def allowed(self) -> bool:
@@ -96,6 +99,7 @@ class Decision:
             d['command'] = self.command
         if self.advice:
             d['advice'] = self.advice
+            d['advice_gate'] = self.advice_gate or self.gate
         return d
 
 
@@ -391,7 +395,9 @@ def _commit_size_note(info: dict, profile: Profile, cwd: Optional[str]) -> Decis
         advice = size.commit_advice(profile, cwd, all_tracked=info['all'])
     except (gitinfo.GitError, OSError, ValueError):
         advice = None
-    return Decision(ALLOW, size.GATE if advice else None, advice=advice)
+    if not advice:
+        return Decision(ALLOW)
+    return Decision(ALLOW, size.GATE, advice=advice, advice_gate=size.GATE)
 
 
 def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentities,
@@ -417,7 +423,29 @@ def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentiti
     missing = [k for k in required if k not in have]
     if missing:
         return Decision(BLOCK, 'G2', _missing_evidence(missing, plan))
-    return Decision(ALLOW)
+    return _documentation_advice(Decision(ALLOW), profile, cwd)
+
+
+def _documentation_advice(decision: Decision, profile: Profile, cwd: Optional[str]) -> Decision:
+    """G10: add the documentation note to a decision, which stays what it is.
+
+    The agent gets the whole note. The human who is asked to confirm the command reads the
+    finding in the reason, because the pull request goes out under their name.
+    """
+    note = docs.notice(profile, cwd)
+    if note is None:
+        return decision
+    decision.advice = note.text
+    decision.advice_gate = docs.GATE
+    if decision.allowed and not decision.gate:
+        decision.gate = docs.GATE
+    elif decision.needs_confirmation:
+        decision.reason = f'{decision.reason}; also, {docs.GATE} (advisory): {note.fact}'
+    return decision
+
+
+def _opens_pull_request(tokens: List[str]) -> bool:
+    return [t for t in tokens[1:] if not t.startswith('-')][:2] == ['pr', 'create']
 
 
 def _missing_evidence(missing: List[str], plan: verification.Plan) -> str:
@@ -599,10 +627,11 @@ def guard(command: str, profile: Profile, identities: AgentIdentities,
     """Decide on a command line: the first block wins, then the first ask, else allow.
 
     ``today`` is the date G8 compares end-of-life dates with; the default is the current date.
-    An allowed command can carry ``advice``, a note for the agent that stops nothing.
+    A decision can carry ``advice``, a note for the agent that stops nothing; the first note
+    of the command line is kept.
     """
     pending: Optional[Decision] = None
-    advice: Optional[str] = None
+    advised: Optional[Decision] = None
     for seg in segments(command):
         seg = _strip_prefixes(seg)
         if not seg:
@@ -615,17 +644,29 @@ def guard(command: str, profile: Profile, identities: AgentIdentities,
             d = _guard_git(seg, profile, identities, cwd, today)
         elif prog == 'gh':
             d = _guard_gh(seg, profile, today, cwd)
+            if _opens_pull_request(seg):
+                d = _documentation_advice(d, profile, cwd)
         else:
             continue
+        if d.advice and advised is None:
+            advised = d
         if d.allowed:
-            advice = advice or d.advice
             continue
         if d.command is None:
             d.command = ' '.join(seg)
         if not d.needs_confirmation:
-            return d
+            return _with_advice(d, advised)
         if pending is None:
             pending = d
-    if pending is None and advice:
-        return Decision(ALLOW, size.GATE, advice=advice)
-    return pending or Decision(ALLOW)
+    return _with_advice(pending or Decision(ALLOW), advised)
+
+
+def _with_advice(decision: Decision, advised: Optional[Decision]) -> Decision:
+    """Give the decision on a command line the note of one of its commands."""
+    if advised is None or decision.advice:
+        return decision
+    decision.advice = advised.advice
+    decision.advice_gate = advised.advice_gate or advised.gate
+    if decision.allowed and not decision.gate:
+        decision.gate = decision.advice_gate
+    return decision

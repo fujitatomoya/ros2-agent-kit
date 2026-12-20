@@ -29,6 +29,7 @@ A skill loads when your request matches it, and a gate steps in where a program 
 | "This branch got big, how do I split it" | `pr-split` | The size by package, a series of small pull requests, and what to discuss first |
 | "Prepare the pull request" | `pr-prepare` | The facts filled in, the description left to you |
 | "Review my changes" | `code-review` | Findings with file, line, and a failure scenario |
+| "Which docs do I have to update for this?" | `docs-sync` | The pages that mention what you changed, here and on docs.ros.org, and the documentation pull request prepared |
 | "Run CI for this PR" | `ci-trigger` | A `ros-ci-for-pr` command, run after you confirm |
 | "My PR was merged, clean up" | `pr-cleanup` | The merged branches and the build output they left, removed after you confirm |
 
@@ -55,7 +56,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | --- | --- |
 | Policy | Profiles in `policy/`, selected by the git remote: `osra-ros2` for `github.com/ros2/*`, `generic-dco` for other DCO projects, `app` for your own code |
 | Gate engine | `ros2-gate`: the checks behind every hook, git hook, and CI job |
-| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-split`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
+| Skills | Contribution: `contribute-preflight`, `commit`, `pr-prepare`, `docs-sync`, `issue-report`, `review-respond`, `backport`, `api-abi-stability`; code rules: `cpp-style`, `python-style`, `cmake-style`, `docs-style`, `lint-and-test`; application development: `workspace-and-packages`, `nodes-and-components`, `executors-and-qos`, `launch-and-interfaces`, `testing`, `introspection`; developer workflow: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-split`, `pr-cleanup`; maintainer: `ci-trigger`, `ci-status`, `buildfarm-triage`, `maintainer-triage`, `rosdistro-release`, `contribution-report` |
 | Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
 | Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool; the action also measures the size of the pull request |
 | Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
@@ -76,6 +77,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | G7 | The agent ends its turn | A claim such as "all tests pass" without a matching successful entry in the evidence ledger | Advise |
 | G8 | The agent creates a branch from, or opens a pull request against, the branch of a ROS 2 distribution that is past its end of life | The `eol` date of that distribution in `policy/distributions.json` has passed; the message gives the date and the active distributions, so the work stops before it starts | Block |
 | G9 | The agent runs `gh pr create`, and before that `git commit` | The pull request changes more lines than the profile takes as reviewable, 1000 by default; the commit that takes the branch over 500 or 1000 lines gets a note that tells the agent to propose a split to you | Confirm for the pull request, advise at the commit |
+| G10 | The agent writes `PR_BODY.md`, runs `git push`, or runs `gh pr create` | The branch changes what users see, such as a public header, a message definition, a `ros2` command or option, a parameter, or an environment variable, and the evidence ledger holds no documentation search for the current tree | Advise |
 
 G3 follows the OSRF policy: you write the description and the replies, and you stay responsible for what is submitted.
 It confirms through the harness's own permission prompt, which today only Claude Code can show from a hook.
@@ -83,6 +85,7 @@ In Codex, Gemini CLI, and Claude Code's bypass-permissions mode it blocks the co
 The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post, and G8 asks you to confirm instead of blocking.
 G8 only looks at commands that start work: checking out or comparing an end-of-life branch stays allowed.
 G9 asks under every profile, and its reason joins the one of G3 in the same prompt.
+G10 never stops a command: it tells the agent to look at the documentation, and its finding is part of the reason you read when G3 asks you to confirm `gh pr create`; see [Documentation that follows the code](#documentation-that-follows-the-code).
 
 ## Evidence ledger
 
@@ -268,6 +271,7 @@ It writes the report on the commits into the job summary, so the `ros2-gate` che
 python3 gate/ros2-gate profile                      # which rules apply here, and why
 python3 gate/ros2-gate doctor                       # prerequisites and setup hints
 python3 gate/ros2-gate verify-plan                  # how to build and test here: environments and commands
+python3 gate/ros2-gate docs-impact                  # what the branch changes for a user, and the pages that mention it
 python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format, receipt
 python3 gate/ros2-gate receipt                      # the Checked-by trailer for a commit made in this session
 python3 gate/ros2-gate check-range                  # every commit since the merge base with rolling
@@ -318,6 +322,56 @@ python3 tools/abi_status.py ros2/rclcpp#3474 --json   # the same, with the abidi
 
 The script only reads GitHub, and it uses `GITHUB_ACCESS_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
 Exit codes: 0 compatible or additions only, 1 incompatible or error, 3 no verdict yet, 4 no check in that repository, 2 usage or API error.
+
+## Documentation that follows the code
+
+A change to an API, a command, a parameter, or a message also has to reach the pages that describe it.
+For ROS 2 most of those pages live in another repository, [`ros2/ros2_documentation`](https://github.com/ros2/ros2_documentation), so the change to them is easy to forget, and the code and docs.ros.org drift apart.
+The kit looks for those pages, tells you, and helps with the change.
+
+```bash
+python3 gate/ros2-gate docs-impact                                  # what the branch changes for a user, and the pages that mention it
+python3 gate/ros2-gate docs-impact --docs ~/src/ros2_documentation  # name the checkout of the official documentation
+python3 gate/ros2-gate docs-impact --base upstream/jazzy --json     # another base, and the report as data
+```
+
+For a branch that changes `ros2 param set` and removes one of its options, the report looks like this, shortened:
+
+```text
+compared with: upstream/rolling at 373cf9bc5d, plus uncommitted changes
+user-facing changes on this branch:
+  command: ros2 param set (changed, ros2param/ros2param/verb/set.py)
+  command-line option: --no-daemon (removed, ros2param/ros2param/verb/set.py:41)
+names searched, removed: --no-daemon
+names searched, changed: ros2 param set
+in this repository:
+  ros2param/doc/usage.rst: ros2 param set (lines 153, 160, 169)
+official documentation, ros2/ros2_documentation at origin/rolling (6c958724 of 2026-12-15, fetched 2026-12-18) in /home/you/src/ros2_documentation:
+  source/ROS-Framework/parameters/Working-with-parameters/Using-ros2-param.rst: ros2 param set (lines 39, 43, 82, 92, 100)
+  release notes of the next distribution: source/Releases/Release-Makoa-Mata-mata.rst
+recorded in the evidence ledger for the current tree
+```
+
+`docs-impact` reads the diff of the branch against its base and names what a user can see in it: public headers, interface definitions, `ros2` commands and their options, parameters, environment variables, launch files and their arguments, public Python names, and new deprecations.
+It lists the pages that mention a name the branch removed or changed, with line numbers, in the repository itself and in a local checkout of the official documentation, and it names the release notes page of the next distribution.
+The checkout is found through `--docs`, the `ROS2_GATE_DOCS` environment variable, or a `ros2_documentation` directory next to the repository or in the workspace.
+The gate reads the upstream branch from the git objects of that checkout and never fetches, so the report says when the last fetch was.
+A backport is compared with its distribution branch and searched in the pages of that distribution.
+
+| When | What happens |
+| --- | --- |
+| The agent writes `PR_BODY.md` | G10 tells the agent that the branch changes what users see and that no documentation search is recorded for the current tree |
+| At `git push` | The same note, next to the evidence that G2 requires |
+| At `gh pr create` | The finding is part of the reason you read when you confirm the command, so you know before the pull request is open |
+| Any time | The `docs-sync` skill reads the pages against the diff, tells you what no longer holds, changes the pages, verifies them with the documentation build, and prepares the pull request to `ros2/ros2_documentation` |
+
+A search of every place the profile names is recorded in the evidence ledger for the current tree, and that entry ends the note.
+The pull request to the documentation repository follows the same rules as any other: you write its description, and it is opened only after you confirm the exact command.
+Under `app` and `generic-dco` there is no official documentation, and the search covers the pages of your own repository.
+
+The search finds names, not meaning.
+A new default or another behavior behind an unchanged name does not show in it, and the skill tells the agent to think of that and to say so.
+G10 is advice for that reason: a program can say where to look, and whether a page is wrong is for a reader to judge.
 
 ## After the merge
 

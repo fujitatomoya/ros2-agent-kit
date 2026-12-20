@@ -267,15 +267,21 @@ def run_and_record(argv: List[str], cwd: Optional[str] = None,
         'cwd': os.path.relpath(os.path.abspath(cwd or top), top),
         'kinds': classify(command, declared),
     }
+    append(cwd, entry)
+    return code
+
+
+def append(cwd: Optional[str], entry: dict) -> None:
+    """Add one entry to the ledger of the repository around ``cwd``."""
     path = ledger_path(cwd, create=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a', encoding='utf-8') as fh:
         fh.write(json.dumps(entry) + '\n')
-    return code
 
 
 def format_entry(e: dict, current: bool = True) -> str:
     head = (e.get('head') or '')[:10]
     mark = '' if current else ' (stale tree)'
+    summary = f": {e['summary']}" if e.get('summary') else ''
     return (f"{e.get('timestamp', '?')}  exit {e.get('exit_code')}  HEAD {head}  "
-            f"{e.get('command', '')}{mark}")
+            f"{e.get('command', '')}{summary}{mark}")

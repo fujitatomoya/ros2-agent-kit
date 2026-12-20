@@ -29,9 +29,9 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import (__version__, body, claims as claims_mod, commit, distros, doctor as doctor_mod,
-               environment, evidence, gitinfo, guard, lint, merged as merged_mod,
-               profile as profile_mod, receipt, size, verification)
+from . import (__version__, body, claims as claims_mod, commit, distros, docs,
+               doctor as doctor_mod, environment, evidence, gitinfo, guard, lint,
+               merged as merged_mod, profile as profile_mod, receipt, size, verification)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -303,6 +303,131 @@ def cmd_verify_plan(args, prof, cwd) -> int:
     return PASS
 
 
+def _docs_impact(args, prof, cwd) -> dict:
+    """Everything ``docs-impact`` reports; the search is recorded when it covered every place."""
+    found = docs.impact(cwd, prof, base=args.base)
+    wanted = docs.official(prof, str(found.top))
+    data = {
+        'repository': str(found.top), 'profile': prof.id, 'base': found.base_label,
+        'base_commit': found.base,
+        'surfaces': [s.to_dict() for s in found.surfaces], 'summary': found.summary(),
+        'names': [n.to_dict() for n in found.names], 'documents': found.documents,
+        'in_repository': None, 'official': None, 'recorded': False, 'notes': list(found.notes),
+    }
+    if wanted is None and args.docs:
+        data['notes'].append(f'profile {prof.id} names no official documentation repository '
+                             'for this repository, so --docs is not used')
+    if not found.surfaces:
+        return data
+    data['in_repository'] = docs.search_repository(found)
+    searched = None
+    if wanted is not None:
+        checkout, how = docs.find_checkout(found.top, wanted, args.docs)
+        if checkout is None:
+            data['official'] = {'repository': wanted.slug, 'searched': False, 'note': how}
+        else:
+            searched = docs.search_official(found, wanted, checkout, args.docs_ref)
+            data['official'] = dict(searched, searched=True, found_by=how)
+            data['notes'] += searched['notes']
+    if docs.is_complete(wanted, searched) and not args.no_record:
+        argv = ['ros2-gate', 'docs-impact']
+        if args.base:
+            argv += ['--base', args.base]
+        if searched is not None:
+            argv += ['--docs', searched['checkout'], '--docs-ref', searched['ref']]
+        docs.record(found, data['in_repository'], searched, argv)
+        data['recorded'] = True
+    return data
+
+
+def _format_docs_impact(data: dict) -> str:
+    def numbers(lines: List[int]) -> str:
+        shown = ', '.join(str(n) for n in lines[:6])
+        more = f' and {len(lines) - 6} more' if len(lines) > 6 else ''
+        return f"line{'s' if len(lines) > 1 else ''} {shown}{more}"
+
+    def pages(result: dict) -> List[str]:
+        out = []
+        for page in result['pages'][:30]:
+            mark = ' (changed on this branch)' if page.get('changed') else ''
+            hits = '; '.join(f'{name} ({numbers(lines)})' for name, lines in page['names'].items())
+            out.append(f"  {page['path']}{mark}: {hits}")
+        if len(result['pages']) > 30:
+            out.append(f"  and {len(result['pages']) - 30} more pages; --json lists them all")
+        if not result['pages']:
+            out.append('  no page mentions a changed name')
+        if result['common']:
+            out.append('  on too many pages to point at one: ' + ', '.join(
+                f'{name} ({count} pages)' for name, count in result['common'].items()))
+        return out
+
+    base = data['base'] if data['base_commit'] == data['base'] \
+        else f"{data['base']} at {data['base_commit'][:10]}"
+    lines = [f"repository: {data['repository']} (profile {data['profile']})",
+             f'compared with: {base}, plus uncommitted changes']
+    if not data['surfaces']:
+        lines += ['no user-facing change found on this branch: it touches no public header, '
+                  'interface definition, command, command-line option, parameter, environment '
+                  'variable, launch file, or public Python name, and adds no deprecation',
+                  'a change in behavior behind unchanged names does not show here; whether '
+                  'the documentation describes that behavior is for you and the human to judge']
+    else:
+        lines.append('user-facing changes on this branch:')
+        for s in data['surfaces']:
+            where = '' if s['name'] in (s['path'], f"{s['path']}:{s['line']}") \
+                else f", {s['path']}" + (f":{s['line']}" if s['line'] else '')
+            lines.append(f"  {s['kind']}: {s['name']} ({s['change']}{where})")
+        for change in ('removed', 'changed'):
+            names = [n['text'] for n in data['names'] if n['change'] == change and n['searched']]
+            if names:
+                lines.append(f"names searched, {change}: {', '.join(names)}")
+        added = [n['text'] for n in data['names'] if not n['searched']]
+        if added:
+            lines.append(f"new names, on no page yet and not searched: {', '.join(added)}")
+    lines.append('documentation changed on this branch: '
+                 + (', '.join(data['documents']) or 'none'))
+    if data['in_repository'] is not None:
+        lines += ['in this repository:'] + pages(data['in_repository'])
+    official = data['official']
+    if official is not None and not official['searched']:
+        lines.append(f"official documentation, {official['repository']}: not searched; "
+                     f"{official['note']}")
+    elif official is not None:
+        fetched = f", fetched {official['fetched']}" if official.get('fetched') else ''
+        lines.append(f"official documentation, {official['repository']} at {official['ref']} "
+                     f"({official['commit']} of {official['date']}{fetched}) in "
+                     f"{official['checkout']}:")
+        lines += pages(official)
+        if official['release_notes']:
+            lines.append('  release notes of the next distribution: '
+                         + ', '.join(official['release_notes']))
+    if data['recorded']:
+        lines.append('recorded in the evidence ledger for the current tree')
+    elif data['surfaces']:
+        lines.append('not recorded: ' + ('--no-record was given' if official is None
+                                         or official['searched'] else
+                                         'the official documentation was not searched'))
+    if data['notes']:
+        lines += ['notes:'] + [f'  - {note}' for note in data['notes']]
+    if data['surfaces']:
+        named = any(result and result.get('pages')
+                    for result in (data['in_repository'], official))
+        lines.append('next: read each page at the lines given against the diff, and tell the '
+                     'human what no longer holds, and what is new and described nowhere'
+                     if named else
+                     'next: no page has to be read for a name; tell the human what is new and '
+                     'described nowhere, and think of behavior that changed behind the names '
+                     'that stayed')
+    return '\n'.join(lines)
+
+
+def cmd_docs_impact(args, prof, cwd) -> int:
+    """G10 on demand: what the branch changes for a user, and the pages that mention it."""
+    data = _docs_impact(args, prof, cwd)
+    print(json.dumps(data, indent=2) if args.json else _format_docs_impact(data))
+    return PASS
+
+
 def cmd_check_claims(args, cwd) -> int:
     text = _read(args.file) if args.file else sys.stdin.read()
     return _emit(claims_mod.check_claims(text, cwd), args.json)
@@ -435,10 +560,11 @@ def cmd_guard(args, prof, cwd, identities) -> int:
     if args.json:
         print(json.dumps(decision.to_dict()))
     elif decision.allowed:
-        print('allow' + (f'\nnote ({decision.gate}): {decision.advice}' if decision.advice
-                         else ''))
+        print('allow')
     else:
         print(f'{decision.decision} ({decision.gate}): {decision.reason}')
+    if decision.advice and not args.json:
+        print(f'note ({decision.advice_gate or decision.gate}, advisory): {decision.advice}')
     if decision.allowed:
         return PASS
     return CONFIRM if decision.needs_confirmation else FAIL
@@ -495,6 +621,24 @@ def build_parser() -> argparse.ArgumentParser:
                          'ready one, for example host or a container name')
     sp.add_argument('--no-containers', action='store_true',
                     help='do not ask docker or podman for running containers')
+
+    sp = sub.add_parser('docs-impact', help='list what this branch changes for a user, and the '
+                                            'documentation pages that mention it, in the '
+                                            'repository and in the official documentation of '
+                                            'the profile (G10); a complete search is written '
+                                            'to the evidence ledger')
+    sp.add_argument('--docs', metavar='DIR',
+                    help='a checkout of the official documentation repository (default: '
+                         f'${docs.ENV_CHECKOUT}, then a directory of that name next to this '
+                         'repository or its workspace)')
+    sp.add_argument('--docs-ref', metavar='REF',
+                    help='the ref of that checkout to search (default: the remote branch of '
+                         'the distribution this branch is based on, else of the target branch)')
+    sp.add_argument('--base', metavar='REF',
+                    help='compare with this ref instead of the nearest target or distribution '
+                         'branch')
+    sp.add_argument('--no-record', action='store_true',
+                    help='do not write the search to the evidence ledger')
 
     sp = sub.add_parser('check-claims', help='find verification claims without evidence (G7)')
     sp.add_argument('file', nargs='?', help='text file to scan (default: stdin)')
@@ -566,6 +710,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_evidence(args, cwd)
         if args.cmd == 'verify-plan':
             return cmd_verify_plan(args, prof, cwd)
+        if args.cmd == 'docs-impact':
+            return cmd_docs_impact(args, prof, cwd)
         if args.cmd == 'check-claims':
             return cmd_check_claims(args, cwd)
         if args.cmd == 'lint-file':

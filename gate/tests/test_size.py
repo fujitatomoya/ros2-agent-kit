@@ -359,7 +359,7 @@ class Command(unittest.TestCase):
         helpers.git(self.repo, 'add', '-A')
         code, out = self.run_cli('guard', '--', 'git', 'commit', '-s', '-m', 'x')
         self.assertEqual(code, cli.PASS)
-        self.assertTrue(out.startswith('allow\nnote (G9): with this commit the branch is 600'), out)
+        self.assertTrue(out.startswith('allow\nnote (G9, advisory): with this commit the branch is 600'), out)
 
 
 if __name__ == '__main__':

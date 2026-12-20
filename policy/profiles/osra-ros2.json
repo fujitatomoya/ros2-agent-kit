@@ -51,6 +51,15 @@
       "build": "required",
       "tests": "required",
       "lint": "ament_lint_common"
+    },
+    "documentation": {
+      "impact": "advise",
+      "official": {
+        "repository": "github.com/ros2/ros2_documentation",
+        "sources": "source",
+        "history": ["source/Releases"],
+        "upcoming_release_label": ".. _upcoming-release:"
+      }
     }
   }
 }

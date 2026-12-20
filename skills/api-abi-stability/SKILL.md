@@ -136,6 +136,9 @@ PIMPL classes (`std::unique_ptr<Impl> impl_`) and `rcl` structs with explicit `_
    Say in the message what replaces the API and when it goes away.
 2. Tock: remove it in the next ROS distribution, never in a patch release.
 
+A deprecation and a removal are listed in the release notes of the next distribution in `ros2/ros2_documentation`, with what replaces the API.
+The `docs-sync` skill finds that page and the tutorials that still use the old name.
+
 No new deprecation on a released distribution; a backport must not add one.
 A deprecation may land on `rolling` at any time before the next distribution is released.
 

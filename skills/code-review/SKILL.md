@@ -72,6 +72,12 @@ Package:
 - Is a new dependency in both `package.xml` and the build file?
 - Are new files installed and new targets exported?
 
+Documentation (`docs-sync`):
+
+- Does the change alter what a page describes: an API, a command or an option, a parameter, a default, an output?
+  `ros2-gate docs-impact` lists the pages of the repository and of `ros2/ros2_documentation` that mention the changed names.
+- Does a deprecation or a removal reach the release notes of the next distribution?
+
 Tests (`testing`):
 
 - Does new behavior have a test that fails without the change?

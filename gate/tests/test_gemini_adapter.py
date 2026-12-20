@@ -24,6 +24,8 @@ from pathlib import Path
 
 from tests import helpers
 
+from ros2_gate import evidence
+
 ADAPTER = helpers.GATE_DIR.parent / 'adapters' / 'gemini_hook.py'
 
 
@@ -127,6 +129,46 @@ class GeminiAdapter(unittest.TestCase):
         ctx = out['hookSpecificOutput']['additionalContext']
         self.assertIn('G4', ctx)
         self.assertIn('Generative AI', ctx)
+
+
+class DocumentationNote(unittest.TestCase):
+    """G10 through Gemini CLI: with the pull request text, and in a reason that denies."""
+
+    def setUp(self):
+        self.repo = helpers.public_header_change()
+
+    def shell(self, command):
+        return payload('BeforeTool', self.repo, tool_name='run_shell_command',
+                       tool_input={'command': command})
+
+    def test_the_note_when_the_pull_request_text_is_written(self):
+        pr_body = Path(self.repo, 'PR_BODY.md')
+        pr_body.write_text(helpers.draft_pr_body())
+        p = payload('AfterTool', self.repo, tool_name='write_file',
+                    tool_input={'file_path': str(pr_body), 'content': ''}, tool_response={})
+        code, out, err = run_hook(p)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out['hookSpecificOutput']['hookEventName'], 'AfterTool')
+        context = out['hookSpecificOutput']['additionalContext']
+        self.assertIn('ros2-gate G10 (advisory)', context)
+        self.assertIn('1 public header', context)
+        # A problem in the draft comes first; the note follows once the draft is fine.
+        pr_body.write_text((helpers.FIXTURES / 'ros2_PULL_REQUEST_TEMPLATE.md').read_text())
+        context = run_hook(p)[1]['hookSpecificOutput']['additionalContext']
+        self.assertIn('G4', context)
+        self.assertNotIn('G10', context)
+
+    def test_the_note_is_part_of_the_reason_that_hands_gh_pr_create_to_the_human(self):
+        code, out, err = run_hook(self.shell('gh pr create --fill'))
+        self.assertEqual(out['decision'], 'deny')
+        self.assertIn('G3', out['reason'])
+        self.assertIn('ros2-gate G10 (advisory)', out['reason'])
+
+    def test_an_allowed_push_stays_silent(self):
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        code, out, err = run_hook(self.shell('git push -u origin feature'))
+        self.assertEqual((code, out), (0, None), err)
 
 
 if __name__ == '__main__':

@@ -22,9 +22,12 @@ on stdout; plain text must go to stderr. Events handled:
                   are left over from merged work
   BeforeTool   -> G1, G2, G3, G8 and G9 on run_shell_command, decision deny with the reason;
                   a command that needs the human's confirmation is denied too, with the
-                  command for the human to run; the G9 note at a commit is not sent, because
-                  BeforeTool documents no way to add context
-  AfterTool    -> G4 on write_file/replace/edit of PR_BODY.md or ISSUE_BODY.md
+                  command for the human to run; the G10 note is part of such a reason; the
+                  G9 note at a commit and the G10 note are not sent for a command that is
+                  allowed, because BeforeTool documents no way to add context
+  AfterTool    -> G4 on write_file/replace/edit of PR_BODY.md or ISSUE_BODY.md, and G10, a
+                  note when PR_BODY.md is written on a branch that changes what users see
+                  while no documentation search is recorded
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'gate'))
 from ros2_gate import distros, guard, merged, profile as profile_mod  # noqa: E402
 
 sys.path.insert(0, HERE)
-from claude_codex_hook import check_body_file  # noqa: E402
+from claude_codex_hook import advice_of, check_body_file, documentation_note  # noqa: E402
 
 
 def emit(obj: dict) -> int:
@@ -76,6 +79,7 @@ def main() -> int:
             d = guard.guard(command, prof, identities, cwd)
             if d.allowed:
                 return 0
+            advice = advice_of(d)
             if d.needs_confirmation:
                 # Gemini CLI documents only allow and deny for BeforeTool, so the human runs
                 # a command that needs confirmation.
@@ -84,12 +88,13 @@ def main() -> int:
                                        f'`{d.command}`: {d.reason}. This harness has no '
                                        'documented way to show a confirmation prompt from a '
                                        'hook, so show the human the exact command and let them '
-                                       'run it.'})
+                                       'run it.' + (f' {advice}' if advice else '')})
             return emit({'decision': 'deny',
-                         'reason': f'ros2-gate {d.gate} blocked `{d.command}`: {d.reason}'})
+                         'reason': f'ros2-gate {d.gate} blocked `{d.command}`: {d.reason}'
+                                   + (f'. {advice}' if advice else '')})
         if event == 'AfterTool':
             path = (payload.get('tool_input') or {}).get('file_path') or ''
-            text = check_body_file(path, prof, cwd)
+            text = check_body_file(path, prof, cwd) or documentation_note(path, prof, cwd)
             if text:
                 return emit({'hookSpecificOutput': {'hookEventName': 'AfterTool',
                                                     'additionalContext': text}})

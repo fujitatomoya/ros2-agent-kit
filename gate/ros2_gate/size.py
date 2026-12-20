@@ -478,4 +478,4 @@ def commit_advice(profile: Profile, cwd: Optional[str] = None,
     return (f'with this commit the branch is {summary(after)} against {after.base_ref}, '
             f'{crossed}. Tell the human now and propose a split before more is built on it: '
             f'{split_hint(after)}. `ros2-gate check-size` has the numbers and the pr-split '
-            'skill the steps.')
+            'skill the steps')
