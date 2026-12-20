@@ -80,6 +80,23 @@ class GeminiAdapter(unittest.TestCase):
         self.assertIn('G3', out['reason'])
         self.assertIn('blocked', out['reason'])
 
+    def test_before_tool_measures_a_pull_request_and_sends_no_note_at_a_commit(self):
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', '-c', 'topic')
+        Path(self.repo, 'big.cpp').write_text('int x;\n' * 1200)
+        helpers.git(self.repo, 'add', 'big.cpp')
+        # BeforeTool documents no way to add context, so the commit goes through in silence.
+        p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
+                    tool_input={'command': 'git commit -s -m grow'})
+        self.assertEqual(run_hook(p)[:2], (0, None))
+        helpers.git(self.repo, 'commit', '-q', '-s', '-m', 'grow')
+        p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
+                    tool_input={'command': 'gh pr create --fill'})
+        code, out, err = run_hook(p)
+        self.assertEqual(out['decision'], 'deny')
+        self.assertIn('ros2-gate G9, G3 needs the human to confirm', out['reason'])
+        self.assertIn('1200 lines in 1 file against rolling, over the 1000 lines', out['reason'])
+
     def test_before_tool_denies_submission_and_hands_it_to_the_human(self):
         p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
                     tool_input={'command': 'gh pr create --fill'})

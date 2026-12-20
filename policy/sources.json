@@ -31,6 +31,14 @@
       "watch_url": "https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing/Making-a-PR.rst",
       "watch_note": "The rendered docs.ros.org page carries the site navigation and the version list, which change without the article changing; the reStructuredText source is watched instead, and the commit history of that file shows what changed."
     },
+    "ros2-contributing": {
+      "title": "Contributing to ROS 2",
+      "url": "https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing.html",
+      "verified": "2026-12-20",
+      "sha256": "blob:64d7e170625da79e6309fd448d8335176ffb6f9a",
+      "watch_url": "https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing.rst",
+      "watch_note": "The rendered docs.ros.org page carries the site navigation and the version list, which change without the article changing; the reStructuredText source is watched instead, and the commit history of that file shows what changed."
+    },
     "ros2-org-templates": {
       "title": "ros2 organization PR and issue templates",
       "url": "https://github.com/ros2/.github",

@@ -20,9 +20,10 @@ on stdout; plain text must go to stderr. Events handled:
 
   SessionStart -> G5, additionalContext with the active profile and the local branches that
                   are left over from merged work
-  BeforeTool   -> G1, G2, G3 and G8 on run_shell_command, decision deny with the reason;
+  BeforeTool   -> G1, G2, G3, G8 and G9 on run_shell_command, decision deny with the reason;
                   a command that needs the human's confirmation is denied too, with the
-                  command for the human to run
+                  command for the human to run; the G9 note at a commit is not sent, because
+                  BeforeTool documents no way to add context
   AfterTool    -> G4 on write_file/replace/edit of PR_BODY.md or ISSUE_BODY.md
 """
 

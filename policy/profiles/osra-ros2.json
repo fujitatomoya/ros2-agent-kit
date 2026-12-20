@@ -9,6 +9,7 @@
     "ros-pmc-ai-guidelines",
     "ros2-developer-guide",
     "ros2-making-a-pr",
+    "ros2-contributing",
     "ros2-org-templates"
   ],
   "rules": {
@@ -37,6 +38,11 @@
       "target": "rolling",
       "backport_title": "[{Distro}] {original title}",
       "eol_target": "deny"
+    },
+    "change_size": {
+      "pull_request": "confirm",
+      "advise_lines": 500,
+      "limit_lines": 1000
     },
     "verification": {
       "build": "required",

@@ -26,10 +26,11 @@ class GitError(RuntimeError):
     pass
 
 
-def run_git(args: List[str], cwd: Optional[str] = None, check: bool = True) -> str:
+def run_git(args: List[str], cwd: Optional[str] = None, check: bool = True,
+            stdin: Optional[str] = None) -> str:
     try:
         proc = subprocess.run(
-            ['git'] + args, cwd=cwd, capture_output=True, text=True, check=False)
+            ['git'] + args, cwd=cwd, capture_output=True, text=True, check=False, input=stdin)
     except FileNotFoundError as exc:
         raise GitError('git is not installed or not on PATH') from exc
     if check and proc.returncode != 0:

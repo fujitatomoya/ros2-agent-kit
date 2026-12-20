@@ -27,7 +27,8 @@ Events handled:
   SessionStart          -> G5, print the active profile in one line, say so when
                            ROS_DISTRO is past its end of life, and name the local branches
                            that are left over from merged work
-  PreToolUse  (Bash)    -> G1, G2, G3 and G8, guard the command
+  PreToolUse  (Bash)    -> G1, G2, G3, G8 and G9, guard the command; G9 also adds a note
+                           to the commit that takes the branch over a size of the profile
   PostToolUse (Write|Edit) -> G4, check PR_BODY.md / ISSUE_BODY.md after they are written;
                               G6, advisory style check on edited source files
   Stop                  -> G7, verification claims without evidence (advisory)
@@ -97,6 +98,13 @@ def on_pre_tool_use(payload: dict, prof, identities, cwd) -> int:
     command = (payload.get('tool_input') or {}).get('command') or ''
     decision = guard.guard(command, prof, identities, cwd)
     if decision.allowed:
+        if decision.advice:
+            # Context only, without a permission decision, so the usual permission flow of
+            # the harness stays as it is. Claude Code and Codex both document this output.
+            print(json.dumps({'hookSpecificOutput': {
+                'hookEventName': 'PreToolUse',
+                'additionalContext': f'ros2-gate {decision.gate} (advisory): '
+                                     f'{decision.advice}'}}))
         return ALLOW
     if decision.needs_confirmation:
         if can_ask(payload):

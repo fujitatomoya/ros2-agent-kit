@@ -31,7 +31,7 @@ from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, doctor as doctor_mod,
                environment, evidence, gitinfo, guard, lint, merged as merged_mod,
-               profile as profile_mod, verification)
+               profile as profile_mod, size, verification)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -333,6 +333,46 @@ def cmd_check_target(args, prof, cwd) -> int:
     return _emit(report, args.json)
 
 
+def _format_size(m: size.Measurement, found: size.Limits) -> List[str]:
+    lines = [f'base: {m.base_ref} at {m.base[:10]}; measured: {m.target}',
+             f'changed: {m.lines} lines ({m.added} added, {m.removed} removed) in '
+             f'{len(m.files)} files']
+    kinds = m.by_kind()
+    if kinds:
+        lines.append('  by kind: ' + ', '.join(f'{kind} {n}' for kind, n in kinds.items()))
+    packages = m.by_package()
+    if packages:
+        lines.append('  by package, in the order they build: '
+                     + ', '.join(f'{name} {n}' for name, n in packages))
+    if m.moved or m.skipped:
+        lines.append(f'  not counted: {m.moved} files moved without a change, '
+                     f'{len(m.skipped)} generated, vendored, or binary files')
+    numbers = [f'a split is suggested from {found.advise} lines' if found.advise else '',
+               f'a pull request has a limit of {found.limit} lines' if found.limit else '']
+    lines.append(f'limits ({found.source}): ' + (', '.join(n for n in numbers if n) or 'none'))
+    return lines
+
+
+def cmd_check_size(args, prof, cwd) -> int:
+    """G9 on demand: how large is the change of this branch, and where can it be split?"""
+    measured = size.measure(prof, cwd, base=args.base, target=args.head or size.WORKTREE)
+    if measured is None:
+        report = Report()
+        report.warning(size.GATE, 'cannot determine a base branch, so nothing is measured',
+                       fix='pass --base <ref>')
+        return _emit(report, args.json)
+    found = size.limits(prof, cwd, measured.base)
+    report = size.report(measured, found)
+    if args.json:
+        print(json.dumps(dict(report.to_dict(), measurement=measured.to_dict(),
+                              limits={'pull_request': found.mode, 'advise_lines': found.advise,
+                                      'limit_lines': found.limit, 'source': found.source}),
+                         indent=2))
+        return PASS if report.ok else FAIL
+    print('\n'.join(_format_size(measured, found)))
+    return _emit(report, False)
+
+
 def cmd_merged_branches(args, prof, cwd) -> int:
     """Local topic branches whose work is already in a base branch, from local refs only."""
     found = merged_mod.inspect(prof, cwd)
@@ -377,7 +417,8 @@ def cmd_guard(args, prof, cwd, identities) -> int:
     if args.json:
         print(json.dumps(decision.to_dict()))
     elif decision.allowed:
-        print('allow')
+        print('allow' + (f'\nnote ({decision.gate}): {decision.advice}' if decision.advice
+                         else ''))
     else:
         print(f'{decision.decision} ({decision.gate}): {decision.reason}')
     if decision.allowed:
@@ -449,6 +490,14 @@ def build_parser() -> argparse.ArgumentParser:
                                              'that is past its end of life (G8)')
     sp.add_argument('branch', help='a branch or a ref, for example kilted or upstream/kilted')
 
+    sp = sub.add_parser('check-size', help='measure the change of this branch against its '
+                                           'base, and say where it can be split when it is '
+                                           'too large to review (G9)')
+    sp.add_argument('--base', help='base ref (default: the target branch of the profile, then '
+                                   'the default branch)')
+    sp.add_argument('--head', help='measure the commits up to this ref instead of the working '
+                                   'tree')
+
     sub.add_parser('distributions', help='list the ROS 2 distributions as active or end of life')
 
     sp = sub.add_parser('merged-branches', help='list the local branches whose work is already '
@@ -457,7 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help='also list the branches that still hold work of their own')
 
     sp = sub.add_parser('guard', help='decide whether a shell command is allowed, blocked, or '
-                                      'needs the human to confirm it (G1, G2, G3, G8)')
+                                      'needs the human to confirm it (G1, G2, G3, G8, G9)')
     sp.add_argument('command', nargs=argparse.REMAINDER, help='the command, after --')
     return p
 
@@ -480,6 +529,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_issue_body(args, prof, cwd)
         if args.cmd == 'check-target':
             return cmd_check_target(args, prof, cwd)
+        if args.cmd == 'check-size':
+            return cmd_check_size(args, prof, cwd)
         if args.cmd == 'distributions':
             return cmd_distributions(args)
         if args.cmd == 'merged-branches':
