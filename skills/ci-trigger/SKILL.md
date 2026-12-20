@@ -32,6 +32,7 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" doctor` when something lo
 
 - **PRs**: one or more, as `org/repo#N`.
   Accept URLs and shorthand ("rclcpp 3235" is `ros2/rclcpp#3235`; confirm the repo when ambiguous).
+  A job runs the build scripts and the tests of the pull request on the shared build farm, so for a pull request from an outside contributor ask whether its diff was read, and offer the reading list of `ros2-gate check-prebuild` (see `code-review`) when it was not.
 - **Target distro**: `rolling` by default, or what the user names.
   If the PR's base branch is a distro branch, use that distro and say so.
 - **Packages**: as given, otherwise auto-detect.

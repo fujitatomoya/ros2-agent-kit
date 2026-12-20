@@ -94,6 +94,8 @@ The kit therefore includes maintainer workflows as a third job, built on the sam
 8. Triggering CI from GitHub comments, which needs workflows in the upstream repositories.
 9. Proving to a maintainer what ran on a contributor's machine.
    The receipt of section 6.7 is a statement, and the CI of the target repository is the proof.
+10. Isolating the agent: a sandbox, a broker that keeps the write credentials away from it, an approval queue, or an audit trail of its actions.
+    That is infrastructure of its own, and the kit stays the rules that such a tool can call, see section 10.1.
 
 ## 4. Design principles
 
@@ -181,6 +183,8 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `check-commit` | Validate sign-off, author identity, `Assisted-by` trailer format, and the receipt when the commit carries one |
 | `check-range` | Validate every commit between the merge base and `HEAD` |
 | `receipt` | Print the `Checked-by` trailer for a commit made in this session, or nothing where the profile asks for none, see section 6.7 |
+| `check-push` | Answer G2 without a `git push`: every commit since the merge base, and the evidence for the current tree, see section 10.1 |
+| `check-prebuild` | List what to read in somebody else's change before it is built or tested, see section 8.11 |
 | `check-pr-body` | Validate a PR body file against the target repository's template |
 | `check-issue-body` | Validate an issue body file against the chosen issue template |
 | `run -- <cmd>` | Run a build, lint, or test command and record the result in the evidence ledger |
@@ -194,6 +198,7 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `distributions` | List the distributions of `policy/distributions.json` as active or end of life |
 | `merged-branches` | List the local branches whose work is already in a base branch, from the local refs alone (G5, section 8.8) |
 | `guard` | Decide whether a shell command is allowed, blocked, or needs the human's confirmation under the active profile |
+| `pr-url` | Print the link that opens GitHub's pull request form for the current branch with the title and the body filled in, see section 8.2 |
 | `doctor` | Report the prerequisites of the kit in this environment: identity, profile, templates, tools, token |
 | `install-hooks` | Write `commit-msg` and `pre-push` git hooks that call the gate, for contributors without pre-commit |
 
@@ -201,7 +206,8 @@ Hooks, git hooks, and CI all call these same subcommands.
 A rule therefore has one implementation and one set of unit tests.
 Exit codes are uniform: 0 for pass or allow, 1 for fail or block, 2 for a usage or runtime error.
 `guard` also returns 3 for a command that the human must confirm first.
-All subcommands exist since M2.
+`check-pr-body` and `check-issue-body` read the text from standard input when the file is `-`, so a caller needs no file.
+All subcommands exist since M2, except `check-push`, `check-prebuild`, and `pr-url`, which came with section 10.1.
 
 ### 6.3 Policy as data
 
@@ -360,6 +366,9 @@ It has a local mode that reads `git diff` against the merge base and walks the w
 The third is `abi_status.py`, which reads the verdict of a pull request's ABI compliance check and is described in section 8.7.
 The fourth is `pr_cleanup.py`, which asks GitHub whether the pull requests of the local branches were merged and prints the cleanup plan of section 8.8.
 It imports the gate's offline detection, so the dependency points from `tools/` to the gate and never back.
+The fifth is `ci_summary.py`, which reads Jenkins jobs on ci.ros2.org and build.ros2.org and is described in section 8.6.
+It is the one helper that talks to another host than GitHub, read-only, and it signs in to ci.ros2.org only when the human asks for it.
+The sixth is `pr_watch.py`, which waits for activity on a pull request and is described in section 8.12.
 
 ### 6.7 The receipt on a commit
 
@@ -451,7 +460,7 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 | `pr-prepare` | Build the PR packet, see section 8.2 | M1 |
 | `docs-sync` | Find the pages a branch makes wrong or incomplete, in the repository and in `ros2/ros2_documentation`, tell the human, change them, verify with the documentation build, and prepare the documentation pull request, see section 8.10 | M5 |
 | `issue-report` | Choose the tracker, search duplicates, gather environment facts, see section 8.3 | M1 |
-| `review-respond` | Explain review comments and implement code changes; never drafts replies | M2 |
+| `review-respond` | Explain review comments and implement code changes; wait for the next round with `tools/pr_watch.py`; never drafts replies | M2 |
 | `backport` | Rolling-first rule, backport title format, candidates and result read from the ABI check, optional hand-off to `ci-trigger` | M2 |
 | `api-abi-stability` | Reads the ABI check of a pull request, see section 8.7; the rules the check cannot see: public API, tick-tock deprecation, no deprecations after a distribution release | M2 |
 
@@ -461,8 +470,8 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 | --- | --- | --- |
 | `ci-trigger` | Launch ci.ros2.org jobs for one or more PRs with `ros-ci-for-pr`, packages detected from the diffs, command confirmed before it runs, see section 8.6 | M1 |
 | `maintainer-triage` | Read-only help for triage and review; output is context for the maintainer's own words | M4 |
-| `ci-status` | Summarize the state of jobs launched for a PR, from the badge comment or the Jenkins API | M4 |
-| `buildfarm-triage` | Fetch and summarize build.ros2.org and ci.ros2.org failure logs for a package | M4 |
+| `ci-status` | Report the state of jobs launched for a PR from the summary of `tools/ci_summary.py`, and wait for jobs that are still building | M4 |
+| `buildfarm-triage` | Summarize build.ros2.org and ci.ros2.org failures for a package from the summary of `tools/ci_summary.py`, and classify them | M4 |
 | `rosdistro-release` | Walk through a bloom release and the `ros/rosdistro` index and release PRs with their checklists | M4 |
 | `contribution-report` | Wrap `ros-github-contribution-report` from the same upstream package as `ros-ci-for-pr` | M4 |
 
@@ -565,6 +574,7 @@ By confirming, the human states that they wrote the description, understand ever
 Only Claude Code can show that prompt from a hook today, through the `ask` permission decision.
 Codex parses `ask` and then runs the command, and Gemini CLI does not document it, so in those harnesses, and in Claude Code's bypass-permissions and do-not-ask modes, G3 blocks a submission and gives the human the command to run.
 A command line that mixes a submission with a comment is blocked, because a block wins over a confirmation.
+A blocked `gh pr create` is not a dead end: the message carries the link of section 8.2, which opens the same pull request in GitHub's form for the human to submit.
 The OSRF policy is the reason for the split: it forbids an agent writing the description and taking part in a discussion, and it does not say who runs the submit command.
 
 Gates match only `git` and `gh` commands and the kit's own files.
@@ -625,6 +635,21 @@ The human writes the description and confirms the submission.
 G3 holds the submit command until the human confirms it, and G4 checks the finished body.
 While the packet is a draft, the hook runs G4 in draft mode: the sections the human writes may still be empty and are reported as warnings, so the gate does not push the agent into writing them.
 The disclosure section is required even in a draft, and `check-pr-body` without `--draft` requires everything.
+
+#### The link to the pull request form
+
+Only Claude Code can show a confirmation prompt from a hook, so in Codex and Gemini CLI G3 blocks `gh pr create` and the human gets a command to copy into a terminal.
+GitHub has a better hand-over: a compare link with `quick_pull=1`, `title`, and `body` opens the pull request form with everything filled in.
+The human reads the diff, the title, and the description on the page where they will live, and presses "Create pull request".
+That is a confirmation by the human's own hand, which fits P4 better than any prompt.
+
+`ros2_gate.weburl` composes the link from what git knows, with no network call.
+The repository is the remote the profile matched, the base is the target of the profile or the default branch of that remote, and the head is the branch the current one is pushed to, written as `owner:branch` from a fork.
+The title comes from the command, and the body from the file the command names or from the packet.
+A link longer than 8000 characters is refused by GitHub, so a long description stays in its file and the output says that the human pastes it.
+G3 attaches the link to a held `gh pr create`, and the adapters print it wherever they block; where Claude Code shows its prompt, the human confirms the command and no link is needed.
+`ros2-gate pr-url` prints it on demand.
+The link shows a diff only after the branch is pushed, so G2 has already run when it is used.
 
 ### 8.3 Issue report
 
@@ -720,6 +745,49 @@ It writes the printed block unchanged to a file and posts it with `gh pr comment
 Credentials are never stored or echoed.
 The skill uses the ambient `GITHUB_ACCESS_TOKEN`, falls back to `gh auth token` for package detection only, and lets `ros-ci-for-pr` handle Jenkins authentication.
 The README documents the minimum classic token scopes, `public_repo`, `gist`, and `read:org`, and notes that fine-grained tokens do not work for job creation.
+
+#### Reading a job without its log
+
+The `ci-status` and `buildfarm-triage` skills used to tell the model to fetch `consoleText` with `curl` and to search it with `grep`.
+The console of such a job is megabytes of text: a model that reads it fills its context with noise, and a `grep` for `error:` returns whatever line matches first, which is often a test that prints the word.
+Finding the failure in a Jenkins job is a fixed procedure, so following P3 it is code: `tools/ci_summary.py`.
+
+A target is a build URL, a job URL, which means its last build, or a pull request.
+For a pull request the script takes the most recent comment with the badges that `ros-ci-for-pr -c` posts and follows the builds it links.
+For each build it reads
+
+1. the result, the start, and the duration from the Jenkins JSON API,
+2. the test report when a test failed, and lists the failed tests by package with the first line of each error,
+3. for a failed build the console as a stream, line by line and up to a byte cap, and keeps the first error blocks with their line numbers and a few lines of context: compiler and linker errors, CMake, make and ninja, rosdep and apt, the Debian packaging tools, and Jenkins itself,
+4. the package of each error, from the output blocks and the summary lines that colcon prints.
+
+The output is one line per job and the detail after it, capped by `--max-tests` and `--max-errors`, and it says what it left out.
+`--json` gives the same data, and `--wait` polls until no job is building.
+The exit status tells a script the outcome: 0 every job succeeded, 1 a job failed, is unstable, was aborted, or was not built, 3 a job is still building, 4 the pull request links no job, 2 an error.
+
+Jenkins is read anonymously by default, and then the GitHub token goes to the GitHub API only.
+That is enough for build.ros2.org.
+ci.ros2.org answers for its jobs only to a signed-in user, which a first run of the script on 2026-12-20 showed: the old skill text with an anonymous `curl` could not have worked there.
+`ros-ci-for-pr` signs in to that server with the GitHub login as the user and the classic GitHub token as the password, so `--sign-in` does the same, for requests to `https://ci.ros2.org` and to no other host, and never prints the token.
+It is a flag and not the default, because it sends a credential to another host than the one it was made for, and the skill asks the human before its first use in a session.
+This keeps non-goal 7: the token stays in the environment, and the kit stores nothing.
+A link on the command line is the human's choice, but a link found in a comment was written by somebody else: it is followed only when it is a build of a job on ci.ros2.org or build.ros2.org, the URL that is read is built again from the host, the job name, and the build number, and a redirect to another host is refused.
+Text from a job is data: it is flattened, capped, stripped of control characters, and shown behind a `|`.
+
+What the script can read is the servers' decision, and it was measured, not assumed.
+On 2026-12-21 build.ros2.org answered the build itself without a login, with the result, the test counts, and the warning count, and answered a request for the test report or the console with the page of a check against automated clients, whatever the client called itself.
+The script recognizes a page where it expected data, says in a note which part it could not read, and prints the link for the human.
+It does not try to pass the check: that is the operators' rule for their server, and a tool that works around it would be one more client they have to block.
+The sign-in to ci.ros2.org was not tried against the live server, so whether the test report and the console are readable there with a login is not known; the unit tests cover the code with recorded answers.
+
+The skills keep the judgment: whether a failure relates to the change, whether the nightly fails the same way, and whether a re-run is warranted.
+Reading the raw log stays possible as the last resort, into a file and one part at a time.
+
+| Alternative | Why not |
+| --- | --- |
+| The model reads the console, as before | Megabytes of text, and the first match of `grep` is not the first error |
+| A summary by a second model | It costs tokens for a fixed procedure and is not repeatable |
+| Launching and re-running jobs from the same script | Launching is `ros-ci-for-pr`, wrapped and not replaced under P8; this script only reads |
 
 ### 8.7 ABI compliance check
 
@@ -970,6 +1038,87 @@ Alternatives that were considered:
 | A fixed map from package to page | The site was reorganized more than once, so a map goes stale; names are searched in the pages as they are |
 | Opening the documentation pull request automatically | P4 and G3: the human writes the description and confirms the command |
 
+### 8.11 A change somebody else wrote
+
+A maintainer who reviews a pull request, or reproduces a report, builds and runs code that a stranger wrote.
+`colcon build` runs the CMake and the setup code of the change, rosidl runs its templates, and `colcon test` runs its tests, all on the maintainer's machine and with the maintainer's credentials in reach.
+The kit made this easy with `code-review` and `issue-review` and said nothing about it.
+
+The rule is the one `ros_maintainer_agent_harness` states: read the change before it is built.
+Following P3, the part of that rule a program can do is a program.
+`ros2-gate check-prebuild` reads git only and prints a reading list for the range between the base and the head:
+
+| Part | Content |
+| --- | --- |
+| Authors | How many commits are by somebody other than the local git identity |
+| `automation` | Workflow files, git hooks and attributes, submodules, `.abignore`, and `.ros2-gate.json`, which changes the commands `verify-plan` prints |
+| `agent` | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, skill files, and the configuration directories of agents and editors, which a session loads from the checkout |
+| `build` | `CMakeLists.txt`, CMake modules, `setup.py`, `package.xml`, empy templates, container files, `.repos` files |
+| `script` | Shell and batch scripts, and files that became executable |
+| `test` | Test sources and everything under a `test` directory |
+| `binary` | Files a diff cannot show |
+| Added lines | Lines that download, start a program, read credentials, or hide their content, with file and line, and a string that looks like a credential by file and line only |
+
+It is a list and not a verdict.
+`execute_process` in a CMake file is ordinary, and a change can do harm in a way no pattern sees, so the output says both and the exit code is 0 either way.
+The patterns were run over 25 recent commits of `ros2/rclcpp`: they named 6 build files and 23 test files and matched no line, so a match is rare enough to be read.
+Documentation is not matched, because a README that shows `curl` runs nothing, and an agent file is named and never quoted, because its text is aimed at an agent.
+The diff is cut at 4 MiB and the list says so.
+
+The skills carry the rest of the rule.
+`code-review` runs the list after `gh pr checkout` and before any build, reads the named parts first, and stops and tells the human when something downloads, starts a program, or reads credentials without a reason in the change.
+`maintainer-triage` runs it next to `check-range`, `issue-review` applies the same reading to a reproducer, and `ci-trigger` asks whether the diff was read before a stranger's pull request goes to the shared build farm.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| A gate on `colcon build` for a branch with foreign commits | It would fire on every build of a reviewed branch, and gates match `git` and `gh` only |
+| A verdict, safe or unsafe | No pattern can give one, and a false "safe" is worse than no answer |
+| Building in a container the kit starts | Isolation is non-goal 10; `verify-plan` uses a container that is there, and section 10.1 names a tool that provides one |
+| Sending the diff to a model for a security review | The skill already has the model read the diff; the list only says where to start, at no model cost |
+
+### 8.12 Waiting outside the model
+
+After the pull request is open the contributor waits, for hours on CI and for days on a review.
+An agent that waits by asking spends a model turn on every question, and an agent that does not wait leaves the human to notice the review.
+`abi_status.py --wait` and `pr_cleanup.py --wait` already solved this for two events: a script polls, started as a background command of the harness, and returns when there is something to read.
+`tools/pr_watch.py` does the same for the rest of a pull request's life, and `ci_summary.py --wait` for the jobs on ci.ros2.org.
+
+Without `--wait`, `pr_watch.py` prints the state now: open, merged, or closed, the verdict of each reviewer, the number of comments, and the checks on the head commit by outcome.
+With `--wait` it returns on the first of these events:
+
+| Event | Meaning |
+| --- | --- |
+| `reviews` | A review was submitted: who, its state, the start of its text |
+| `comments` | A new inline or conversation comment: who, where, the start of its text |
+| `commits` | The head commit changed |
+| `checks` | Every check on the head commit has finished, or one finished with a failure |
+| `state` | The pull request was merged or closed |
+
+`--events` selects among them, and `--ignore` leaves out a login, for bots and for the human's own activity.
+Two details came from reading real pull requests of `ros2/rclcpp`.
+A reply in a review thread is itself a review with the state `COMMENTED`, so the latest verdict of a reviewer stands and a later comment does not hide an approval or a change request.
+The checks of a commit appear one after another, so "every check has finished" is held back until the last one is 30 seconds old.
+
+The script keeps no state.
+The baseline is the moment it started, or `--since`; every report ends with an `as of` time that a later session passes back, so a watch survives the end of a session without a file that could go stale.
+A poll sends the ETag of the previous answer, and GitHub does not count an unchanged answer against the rate limit of a token; when the limit is reached the script stops and says when it resets.
+The exit status is 0 for an event, 3 when the time is up with nothing new, and 2 for an error.
+
+The script changes nothing about who speaks.
+It reads only, and it posts nothing.
+What it quotes from a review or a comment is one capped line, marked as quoted, and the skills treat it as data.
+The agent tells the human what happened and, for a review, explains the comments and implements the changes with `review-respond`; the reply is the human's under P4.
+
+| Alternative | Why not |
+| --- | --- |
+| A daemon that watches every open pull request and starts an agent | A service to install and supervise breaks P6; a background command of the session is enough for the pull request at hand |
+| A scheduled task of the harness that asks at intervals | Each firing is a model turn that mostly finds nothing; the script polls for free |
+| GitHub webhooks | They need a server that GitHub can reach |
+| A state file with the last seen event | It goes stale and has to be cleaned up; a time on the command line carries the same information |
+| Drafting the reply when a review arrives | P4, and `agent_discussion` under `osra-ros2` |
+
 ## 9. Multi-harness packaging
 
 ### 9.1 Capability matrix
@@ -1090,6 +1239,7 @@ Until that happens, the README states that this is a personal project and not ye
 | `ros2/ros2#1884`, PR template check workflow | Draft | `check-pr-body` should reuse or back this workflow, not compete with it |
 | MoveIt `AGENTS.md` pull requests | Status not verified | Candidate for a satellite pack |
 | `ros-tooling/ros-github-scripts`, `ros-ci-for-pr` | Maintained; each new distribution needs a patch to its distribution table | Orchestrated as installed; package auto-detection is proposed upstream as `--packages auto`, and the kit keeps its own script until that lands |
+| `wjwwood/ros_maintainer_agent_harness` | A personal project of a ROS 2 maintainer, read on 2026-12-20 at its commit of 2026-12-14 | A different layer, see section 10.1: it isolates the agent, and the kit is the rules it can call |
 
 `AGENTS.md` and the kit are complementary.
 `AGENTS.md` is short, always loaded, and lives in each repository.
@@ -1099,6 +1249,67 @@ The shared default `AGENTS.md` lives in `ros2/.github`.
 A repository with stricter needs keeps its own `AGENTS.md`, which overrides the default.
 The kit resolves them in that order: repository file first, then the organization default, then its own built-in draft.
 The built-in draft in `templates/AGENTS.md` exists only until the organization default is adopted.
+
+### 10.1 Sandboxes and gateways
+
+`ros_maintainer_agent_harness` answers a question the kit does not ask: how a maintainer gives an agent autonomy without giving it their credentials.
+The agent works in a container for each pull request with a read-only GitHub token.
+A gateway on the host holds the write credentials and performs every push, pull request, CI launch, and release under a policy file, with an approval ticket for the sensitive ones and an audit log.
+
+The two projects are different layers and overlap in little.
+
+| | The harness | The kit |
+| --- | --- | --- |
+| Question | Where the agent runs, and what it can reach | What the agent knows, and which rules its output passes |
+| User | One maintainer with write access | Any contributor, application developer, or maintainer |
+| Enforces by | Taking the capability away: no write credentials in the container | Inspecting `git` and `gh` commands in a hook, with git hooks and CI behind it |
+| Needs | A container runtime, a gateway service, two tokens, a workspace of its own | `python3` and `git` |
+| ROS 2 rules | A rules file in prose, and a warning for three headings of the PR template | Skills, and gates for the sign-off, the templates, the evidence, and the target branch |
+
+The kit does not grow a sandbox; that is non-goal 10.
+A sandbox needs a service and credentials to manage, which breaks the promise of section 6.2 that the gate needs no installation, and P6.
+What the kit took from the comparison is what fits its own layer:
+
+| Idea | In the kit |
+| --- | --- |
+| Read a stranger's change before building it | `check-prebuild` and the skills around it, section 8.11 |
+| Summarize a CI job in code, so the model never reads a raw log | `tools/ci_summary.py`, section 8.6 |
+| Wait for activity on a pull request outside the model | `tools/pr_watch.py`, section 8.12 |
+| A pre-filled link to the pull request form as the hand-over | `pr-url` and the G3 fallback, section 8.2 |
+| A gateway that pushes for the agent | The gate answers it, below |
+
+**The gate as a service to another tool.**
+In a session of such a tool the agent does not run `git push` or `gh pr create`; it asks the gateway, so the hooks of section 7.2 never see the push.
+The gateway asks the gate instead, with the same subcommands the hooks and CI use:
+
+| Before | Call | Answers |
+| --- | --- | --- |
+| A push | `ros2-gate --cwd <checkout> --json check-push` | G1 on every commit since the merge base, and G2 on the evidence for the current tree |
+| A pull request | `ros2-gate --cwd <checkout> --json check-pr-body - --issue <n>` with the body on standard input | G4 |
+| Work on a branch | `ros2-gate --cwd <checkout> --json check-target <branch>` | G8 |
+
+`check-push` exists for this: before, G2 could only be asked by pretending a `git push` to `guard`, which names the first problem only.
+It returns every finding, and `guard` now calls it, so a wrapper and the hook cannot disagree.
+
+Where the gate runs matters.
+It runs `git` in the checkout, and git runs the programs that the configuration of a repository names, such as a filter or a signature verifier.
+A checkout that a sandboxed agent can write is therefore checked inside the sandbox, not on the host that holds the credentials.
+The evidence ledger is a record next to the checkout, not proof against an agent that sets out to forge it; a gateway that needs proof runs the build itself.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| Teach `guard` the commands of the harness, such as its push wrapper | It ties the kit to another tool's command line, and its MCP tools are not shell commands at all |
+| Run a gateway in the kit | Non-goal 10, and non-goal 7 on credentials |
+| An approval queue in place of the harness's permission prompt | The prompt, and the link of section 8.2, put the decision in front of the human with no state to keep |
+
+The two projects read the contribution rules differently in four places.
+The harness has the agent write the pull request body and draft review replies for the maintainer to paste; the kit leaves both to the human under P4.
+The harness tells the agent not to mention local builds and tests in a description; the kit's packet lists them from the ledger.
+The harness asks for the tool and the model in the disclosure; the kit also states which parts were generated.
+The harness talks to Jenkins itself; the kit wraps `ros-ci-for-pr` under P8.
+These are kept as they are and listed as open in section 16.2, because both projects encode one maintainer's reading of the same policy.
 
 ## 11. Maintenance and governance
 
@@ -1168,6 +1379,11 @@ The project is kept ready for donation from the first commit:
 | Package detection | Unit tests with recorded API fixtures: nested packages, files outside any package, deleted files, fork heads, deleted forks, truncated trees | Every PR |
 | Package detection, live | One smoke test against a known multi-package PR with an expected package set | Every release |
 | ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
+| Push check | Unit tests with temporary repositories: every problem named at once, agreement with `guard` on `git push`, a change after the evidence, the exit code and the JSON, a body on standard input | Every PR |
+| Reading list | Unit tests for every category and line kind, a patch with prose and with a line that looks like a header, the caps, a credential that is never repeated, and temporary repositories: a ref that is not checked out, deleted files, a missing base, a cut diff | Every PR |
+| Pull request link | Unit tests for the head forms, the encoding, a body over the limit, and temporary repositories with a fork and an upstream: the packet as the default body, the remote branch name, the default branch, the link on a held `gh pr create` and in both adapters | Every PR |
+| CI summary | Unit tests with recorded Jenkins and GitHub answers: every result, the test report by package, each kind of console error with its package, the caps, the links a comment may and may not lead to, hostile text in a log, waiting and its timeout, the exit codes | Every PR |
+| Pull request watch | Unit tests with recorded API answers: the verdict of each reviewer, every event, the baseline and `--since`, ignored logins, checks that appear one after another, the ETag and the rate limit, hostile text in a review, the timeout and the exit codes | Every PR |
 | Merged branches | Unit tests with temporary repositories: merge commit, squash, rebase, a squash of other content, a new branch without commits, a gone remote branch, long-lived names, a backport branch, worktrees, the time budget | Every PR |
 | Change size | Unit tests with temporary repositories: the three targets, kinds, packages in dependency order, moves, generated, vendored, and binary files, the numbers of a profile and of a repository, a declaration on the branch itself, every mode at `gh pr create`, the base and the head of the command, the commit that crosses a number and the one after it, both adapters | Every PR |
 | Change size, live | `ros2-gate check-size` on real checkouts of core repositories, over a range of merged commits | Every release |
@@ -1197,6 +1413,16 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - The evidence ledger stays local and is never uploaded.
 - The size check reads line counts, paths, and `package.xml` files; a path is data in a message and never part of a command, and the numbers of a repository come from the base commit, so a branch cannot raise its own limit.
 - The receipt on a commit is a statement by the contributor and not a signature: the kit holds no key, no profile can require a receipt, and the run of the gate in the CI of the target repository is the proof.
+- The kit does not isolate the agent or a build.
+  A change somebody else wrote is read before it is built, starting from the list of `check-prebuild`, which matches and quotes the text of the change and never interprets it, never repeats a string that looks like a credential, and never quotes an agent instruction file.
+- The link to the pull request form is composed offline from the git configuration and the human's files, percent-encoded, and opened by the human; nothing is sent by the gate.
+- A program that calls the gate for a checkout it does not trust runs it where that checkout is trusted, because git runs programs named by the repository's configuration; see section 10.1.
+- The CI summary reads Jenkins anonymously by default.
+  With `--sign-in`, which the human agrees to, it sends the GitHub login and token to `https://ci.ros2.org` only, as `ros-ci-for-pr` does, and never prints them.
+  A job link found in a pull request comment is followed only to ci.ros2.org and build.ros2.org, and what a job printed is shown as capped, flattened text behind a mark, never interpreted.
+  Where a server answers with a login page or a check against automated clients, the script reports it and goes no further.
+- The pull request watch reads GitHub only and posts nothing.
+  A review or a comment may hold text aimed at an agent, so it is quoted as one capped line and treated as data, and it never moves the reply from the human to the agent.
 - The verification plan reads repository files as data: a package name must match a fixed pattern before it reaches a command line, every printed command is shell-quoted, and commands found in workflow files are shown as hints and never run or proposed for running.
 - The environment inspection asks a container engine only when its endpoint is local, and runs one fixed, read-only probe in a container that already has the repository mounted.
 - The documentation search reads a second repository, the checkout of the official documentation, through its git objects only: it never fetches, checks out, or writes there, and a directory is accepted only when one of its remotes names that repository.
@@ -1290,10 +1516,17 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-20 | The official documentation is read from a local checkout, at the upstream branch that matches the base of the work, through git objects. The gate makes no network call, so it reports the date of the last fetch instead of fetching, and a search that did not cover the official pages is reported and not recorded. |
 | 2026-12-20 | The documentation repository is a rule of the profile, `documentation.official`, with its source directory, its history pages, and the label of the next release notes, so another organization names its own; `app` and `generic-dco` name none and search their own pages only. |
 | 2026-12-20 | A name that a branch only adds is listed and not searched, after a first version listed pages for every call in new inline code of `rclcpp`; a plain English word counts only where a page writes it as code. Both were found by running the search on the recent history of `rclcpp`, `rcl`, `rclpy`, `ros2cli`, `launch`, and `rosbag2`. |
+| 2026-12-20 | Isolating the agent is a non-goal. `ros_maintainer_agent_harness` does it at another layer, and the kit stays the rules such a tool can call: `check-push` answers G2 without a `git push`, and the body checks read standard input. `guard` does not learn another tool's commands. |
+| 2026-12-20 | A change somebody else wrote is read before it is built. `check-prebuild` gives the reading list from git alone, as a list and never a verdict, with exit code 0 either way; the review skills run it before any build. It is no gate on `colcon build`, because gates match `git` and `gh` only. |
+| 2026-12-20 | Where G3 can only block, a new pull request is handed over as a link to GitHub's form with the title and the body filled in, next to the command. The human submits it in the browser, which is a confirmation by their own hand. A body that makes the link longer than 8000 characters stays in its file. |
+| 2026-12-20 | A Jenkins job is summarized by code, `tools/ci_summary.py`, and the skills no longer tell the model to fetch a console log: the result, the failed tests by package, and the first error blocks with their line numbers are a fixed procedure, and the log is megabytes of text. The script reads only; launching stays with `ros-ci-for-pr`. ci.ros2.org answers only to a signed-in user, so the script signs in the way `ros-ci-for-pr` does, with the GitHub login and token, only with `--sign-in` and only to that host. |
+| 2026-12-20 | Waiting for a review, a comment, or the checks is a script started in the background, `tools/pr_watch.py --wait`, like the two waits before it. It keeps no state and no daemon: a time on the command line resumes a watch in a later session. It reads only, and a review that arrives is explained to the human, who writes the reply. |
 
 ### 16.2 Open
 
-No design questions are open.
+Four points where `ros_maintainer_agent_harness` reads the contribution rules differently are open for a discussion with its author, see section 10.1: who writes the pull request body and drafts replies, whether a description mentions local verification, how detailed the disclosure is, and whether to wrap `ros-ci-for-pr` or talk to Jenkins directly.
+The kit keeps its present rules until then.
+No other design question is open.
 The hook-file question of section 9.3 was settled in M0.
 Four items await a real-world run that only the owner can do: the generated Gemini branch and the Jenkins credential handling of section 8.6 (M1 exit criteria), the first `claude plugin eval` run of `evals/`, the first pass of the distribution matrix on GitHub, and the G3 confirmation prompt in a live Claude Code session.
 Whether a hook's `ask` decision still prompts in Claude Code's bypass-permissions mode is not documented, so G3 blocks there until it is.
@@ -1326,4 +1559,5 @@ The G9 note at a commit uses the `additionalContext` output of `PreToolUse` with
 - Codex plugins and hooks: <https://developers.openai.com/plugins/build/plugins>, <https://learn.chatgpt.com/docs/hooks>
 - Gemini CLI extensions and hooks: <https://geminicli.com/docs/extensions/reference/>, <https://geminicli.com/docs/hooks/>
 - ECC: <https://github.com/affaan-m/ECC>
+- `ros_maintainer_agent_harness`, a sandbox and policy gateway for maintainers: <https://github.com/wjwwood/ros_maintainer_agent_harness>
 - Existing ROS 2 skill packs: <https://github.com/dbwls99706/ros2-engineering-skills>, <https://github.com/harunkurtdev/ros2-claude-code-template>, <https://github.com/Leehyunbin0131/claude-ros2-skills>, <https://github.com/arpitg1304/robotics-agent-skills>
