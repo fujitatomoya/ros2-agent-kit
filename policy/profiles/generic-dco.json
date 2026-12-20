@@ -37,6 +37,10 @@
       "build": "required",
       "tests": "required",
       "lint": null
+    },
+    "documentation": {
+      "impact": "advise",
+      "official": null
     }
   }
 }

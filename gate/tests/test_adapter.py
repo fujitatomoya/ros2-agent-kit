@@ -24,6 +24,8 @@ from pathlib import Path
 
 from tests import helpers
 
+from ros2_gate import docs, evidence
+
 ADAPTER = helpers.GATE_DIR.parent / 'adapters' / 'claude_codex_hook.py'
 
 
@@ -177,6 +179,87 @@ class Adapter(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(ADAPTER)], input='not json',
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
+
+
+class DocumentationNote(unittest.TestCase):
+    """G10: a note at the moments a pull request takes shape; it never changes a decision."""
+
+    def setUp(self):
+        self.repo = helpers.public_header_change()
+
+    def bash(self, command, **extra):
+        return payload('PreToolUse', self.repo, tool_name='Bash',
+                       tool_input={'command': command}, tool_use_id='t1', **extra)
+
+    def write_pr_body(self):
+        pr_body = Path(self.repo, 'PR_BODY.md')
+        pr_body.write_text(helpers.draft_pr_body())
+        return payload('PostToolUse', self.repo, tool_name='Write',
+                       tool_input={'file_path': str(pr_body), 'content': ''}, tool_response={},
+                       tool_use_id='t1')
+
+    def record_search(self):
+        found = docs.impact(self.repo, helpers.load_profile('osra-ros2'))
+        docs.record(found, docs.search_repository(found),
+                    {'repository': 'ros2/ros2_documentation', 'ref': 'origin/rolling',
+                     'commit': 'abc1234', 'pages': []}, ['ros2-gate', 'docs-impact'])
+
+    def test_the_human_and_the_agent_both_learn_of_it_at_gh_pr_create(self):
+        code, out, err = run_hook(self.bash('gh pr create --fill'),
+                                  env={'CLAUDE_PROJECT_DIR': self.repo})
+        self.assertEqual(code, 0, err)
+        decision = json.loads(out)['hookSpecificOutput']
+        self.assertEqual(decision['permissionDecision'], 'ask')
+        self.assertIn('G3', decision['permissionDecisionReason'])
+        self.assertIn('also, G10 (advisory): this branch changes what users of the package see '
+                      '(1 public header)', decision['permissionDecisionReason'])
+        self.assertIn('ros2-gate G10 (advisory)', decision['additionalContext'])
+        self.assertIn('docs-impact', decision['additionalContext'])
+
+    def test_the_note_is_part_of_the_message_where_no_prompt_is_possible(self):
+        code, out, err = run_hook(self.bash('gh pr create --fill'))
+        self.assertEqual(code, 2)
+        self.assertEqual(out.strip(), '')
+        self.assertIn('G3', err)
+        self.assertIn('ros2-gate G10 (advisory)', err)
+        self.assertIn('docs-sync', err)
+
+    def test_an_allowed_push_gets_context_and_no_permission_decision(self):
+        code, out, err = run_hook(self.bash('git push -u origin feature'))
+        self.assertEqual(code, 2)
+        self.assertIn('G2', err)
+        self.assertNotIn('G10', err)
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        for env in (None, {'CLAUDE_PROJECT_DIR': self.repo}, {'PLUGIN_ROOT': '/x'}):
+            code, out, err = run_hook(self.bash('git push -u origin feature'), env=env)
+            self.assertEqual(code, 0, err)
+            output = json.loads(out)['hookSpecificOutput']
+            self.assertEqual(set(output), {'hookEventName', 'additionalContext'})
+            self.assertEqual(output['hookEventName'], 'PreToolUse')
+            self.assertTrue(output['additionalContext'].startswith('ros2-gate G10 (advisory): '))
+
+    def test_the_note_when_the_pull_request_text_is_written(self):
+        code, out, err = run_hook(self.write_pr_body())
+        self.assertEqual(code, 0, err)
+        output = json.loads(out)['hookSpecificOutput']
+        self.assertEqual(output['hookEventName'], 'PostToolUse')
+        self.assertIn('ros2-gate G10 (advisory)', output['additionalContext'])
+        self.assertIn('github.com/ros2/ros2_documentation', output['additionalContext'])
+
+    def test_silence_once_the_search_is_recorded(self):
+        p = self.write_pr_body()
+        self.record_search()
+        self.assertEqual(run_hook(p), (0, '', ''))
+        code, out, err = run_hook(self.bash('gh pr create --fill'),
+                                  env={'CLAUDE_PROJECT_DIR': self.repo})
+        decision = json.loads(out)['hookSpecificOutput']
+        self.assertNotIn('G10', decision['permissionDecisionReason'])
+        self.assertNotIn('additionalContext', decision)
+
+    def test_silence_without_a_change_for_a_user(self):
+        helpers.git(self.repo, 'checkout', '-q', 'rolling')
+        self.assertEqual(run_hook(self.write_pr_body()), (0, '', ''))
 
 
 if __name__ == '__main__':
