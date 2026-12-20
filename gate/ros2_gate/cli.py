@@ -31,7 +31,8 @@ from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, docs,
                doctor as doctor_mod, environment, evidence, gitinfo, guard, lint,
-               merged as merged_mod, profile as profile_mod, receipt, size, verification)
+               merged as merged_mod, prebuild, profile as profile_mod, receipt, size,
+               verification)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -119,6 +120,21 @@ def cmd_receipt(args, prof) -> int:
 def cmd_check_push(args, prof, cwd, identities) -> int:
     """G2 on demand, for a human and for a program that pushes in place of ``git push``."""
     return _emit(guard.check_push(prof, identities, cwd, base=args.base), args.json)
+
+
+def cmd_check_prebuild(args, prof, cwd) -> int:
+    """The reading list for a change somebody else wrote, before it is built or tested."""
+    if args.head != 'HEAD' and not args.base:
+        print('check-prebuild: --head needs --base, the branch the change is measured against',
+              file=sys.stderr)
+        return USAGE
+    result = prebuild.inspect(prof, cwd, base=args.base, head=args.head)
+    if result.base is None and args.base:
+        print(f'check-prebuild: {args.base} and {args.head} have no common commit',
+              file=sys.stderr)
+        return USAGE
+    print(json.dumps(result.to_dict(), indent=2) if args.json else prebuild.describe(result))
+    return PASS
 
 
 def _read(path: str) -> str:
@@ -605,6 +621,16 @@ def build_parser() -> argparse.ArgumentParser:
                                            'current tree (G2)')
     sp.add_argument('--base', help='base ref (default: merge base with the target branch)')
 
+    sp = sub.add_parser('check-prebuild', help="list what to read in somebody else's change "
+                                               'before building or testing it: the files that '
+                                               'run in a build or a test or steer automation, '
+                                               'and the added lines that download, start a '
+                                               'program, or touch credentials')
+    sp.add_argument('--base', help='the branch the change is measured against, for example '
+                                   'upstream/rolling (default: the target of the profile)')
+    sp.add_argument('--head', default='HEAD',
+                    help='the change, for example FETCH_HEAD before it is checked out')
+
     sp = sub.add_parser('check-pr-body', help='validate a PR body file against the template (G4)')
     sp.add_argument('file', help='the body file, or - for standard input')
     sp.add_argument('--template', help='template file (default: discovered)')
@@ -705,6 +731,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_receipt(args, prof)
         if args.cmd == 'check-push':
             return cmd_check_push(args, prof, cwd, identities)
+        if args.cmd == 'check-prebuild':
+            return cmd_check_prebuild(args, prof, cwd)
         if args.cmd == 'check-pr-body':
             return cmd_check_pr_body(args, prof, cwd)
         if args.cmd == 'check-issue-body':
