@@ -20,7 +20,8 @@ Block signal: exit code 2 with the reason on stderr, which both harnesses honor.
 Confirmation signal: the ``ask`` permission decision as JSON on stdout, which makes Claude Code
 show its permission prompt with the reason. Codex accepts ``ask`` in its schema but runs the
 command anyway, so there, and wherever a prompt is not documented to appear, a command that
-needs confirmation is blocked and the human runs it.
+needs confirmation is blocked and the human runs it, or for a pull request opens the link
+to GitHub's form that the message carries.
 Context: plain text on stdout for SessionStart.
 
 Events handled:
@@ -127,10 +128,12 @@ def on_pre_tool_use(payload: dict, prof, identities, cwd) -> int:
         print(f'ros2-gate {decision.gate} needs the human to confirm `{decision.command}`: '
               f'{decision.reason}. This harness or permission mode cannot show a confirmation '
               'prompt from a hook, so show the human the exact command and let them run it.'
-              + (f' {advice}' if advice else ''), file=sys.stderr)
+              + decision.hand_over() + (f' {advice}' if advice else ''), file=sys.stderr)
         return BLOCK
     print(f'ros2-gate {decision.gate} blocked `{decision.command}`: {decision.reason}'
-          + (f'. {advice}' if advice else ''), file=sys.stderr)
+          + ('.' + decision.hand_over() if decision.web_url else '')
+          + (('' if decision.web_url else '.') + f' {advice}' if advice else ''),
+          file=sys.stderr)
     return BLOCK
 
 

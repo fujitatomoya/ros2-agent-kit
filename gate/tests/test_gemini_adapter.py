@@ -108,6 +108,16 @@ class GeminiAdapter(unittest.TestCase):
         self.assertIn('G3', out['reason'])
         self.assertIn('let them run it', out['reason'])
 
+    def test_the_denial_carries_the_link_to_the_pull_request_form(self):
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'checkout', '-q', '-b', 'topic')
+        p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
+                    tool_input={'command': 'gh pr create --title "Fix it" --base rolling'})
+        code, out, err = run_hook(p)
+        self.assertEqual(out['decision'], 'deny')
+        self.assertIn('https://github.com/ros2/rclcpp/compare/rolling...topic?quick_pull=1'
+                      '&title=Fix%20it', out['reason'])
+
     def test_before_tool_allows_silently(self):
         p = payload('BeforeTool', self.repo, tool_name='run_shell_command',
                     tool_input={'command': 'git commit -s -m x'})

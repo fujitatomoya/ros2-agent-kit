@@ -31,7 +31,8 @@ from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, docs,
                doctor as doctor_mod, environment, evidence, gitinfo, guard, lint,
-               merged as merged_mod, profile as profile_mod, receipt, size, verification)
+               merged as merged_mod, prebuild, profile as profile_mod, receipt, size,
+               verification, weburl)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -116,7 +117,30 @@ def cmd_receipt(args, prof) -> int:
     return PASS
 
 
+def cmd_check_push(args, prof, cwd, identities) -> int:
+    """G2 on demand, for a human and for a program that pushes in place of ``git push``."""
+    return _emit(guard.check_push(prof, identities, cwd, base=args.base), args.json)
+
+
+def cmd_check_prebuild(args, prof, cwd) -> int:
+    """The reading list for a change somebody else wrote, before it is built or tested."""
+    if args.head != 'HEAD' and not args.base:
+        print('check-prebuild: --head needs --base, the branch the change is measured against',
+              file=sys.stderr)
+        return USAGE
+    result = prebuild.inspect(prof, cwd, base=args.base, head=args.head)
+    if result.base is None and args.base:
+        print(f'check-prebuild: {args.base} and {args.head} have no common commit',
+              file=sys.stderr)
+        return USAGE
+    print(json.dumps(result.to_dict(), indent=2) if args.json else prebuild.describe(result))
+    return PASS
+
+
 def _read(path: str) -> str:
+    """The text of a file, or of standard input for ``-``, so a caller needs no file."""
+    if path == '-':
+        return sys.stdin.read()
     with open(path, encoding='utf-8', errors='replace') as fh:
         return fh.read()
 
@@ -548,6 +572,25 @@ def cmd_distributions(args) -> int:
     return PASS
 
 
+def cmd_pr_url(args, prof, cwd) -> int:
+    """The link that opens GitHub's pull request form for the current branch."""
+    link = weburl.build(prof, cwd, repo=args.repo, base=args.base, head=args.head,
+                        title=args.title, body_file=args.body_file)
+    if args.json:
+        print(json.dumps(link.to_dict(), indent=2))
+        return PASS
+    print(link.url)
+    carried = ('the title and the description' if link.title and link.body_included else
+               'the description' if link.body_included else
+               'the title' if link.title else 'no title and no description')
+    print(f'ros2-gate: a pull request from {link.head} into {link.base} of {link.repository}, '
+          f'with {carried} filled in; the human reads it in the browser and presses '
+          '"Create pull request", once the branch is pushed', file=sys.stderr)
+    if link.note:
+        print(f'ros2-gate: {link.note}', file=sys.stderr)
+    return PASS
+
+
 def cmd_guard(args, prof, cwd, identities) -> int:
     words = list(args.command)
     if words and words[0] == '--':
@@ -563,6 +606,8 @@ def cmd_guard(args, prof, cwd, identities) -> int:
         print('allow')
     else:
         print(f'{decision.decision} ({decision.gate}): {decision.reason}')
+        if decision.web_url:
+            print(f'link: {decision.web_url}')
     if decision.advice and not args.json:
         print(f'note ({decision.advice_gate or decision.gate}, advisory): {decision.advice}')
     if decision.allowed:
@@ -592,15 +637,30 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('receipt', help='print the Checked-by trailer for a commit made in this '
                                    'session, or nothing where the profile asks for none')
 
+    sp = sub.add_parser('check-push', help='say whether the branch may be pushed: every commit '
+                                           'since the merge base, and the evidence for the '
+                                           'current tree (G2)')
+    sp.add_argument('--base', help='base ref (default: merge base with the target branch)')
+
+    sp = sub.add_parser('check-prebuild', help="list what to read in somebody else's change "
+                                               'before building or testing it: the files that '
+                                               'run in a build or a test or steer automation, '
+                                               'and the added lines that download, start a '
+                                               'program, or touch credentials')
+    sp.add_argument('--base', help='the branch the change is measured against, for example '
+                                   'upstream/rolling (default: the target of the profile)')
+    sp.add_argument('--head', default='HEAD',
+                    help='the change, for example FETCH_HEAD before it is checked out')
+
     sp = sub.add_parser('check-pr-body', help='validate a PR body file against the template (G4)')
-    sp.add_argument('file')
+    sp.add_argument('file', help='the body file, or - for standard input')
     sp.add_argument('--template', help='template file (default: discovered)')
     sp.add_argument('--issue', type=int, help='issue number the PR must reference')
     sp.add_argument('--draft', action='store_true',
                     help='sections the human writes may still be empty (warnings, not errors)')
 
     sp = sub.add_parser('check-issue-body', help='validate an issue body file against a form (G4)')
-    sp.add_argument('file')
+    sp.add_argument('file', help='the body file, or - for standard input')
     sp.add_argument('--template', help='issue template name (bug_report) or path')
     sp.add_argument('--draft', action='store_true',
                     help='sections the human writes may still be empty (warnings, not errors)')
@@ -670,6 +730,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--all', action='store_true',
                     help='also list the branches that still hold work of their own')
 
+    sp = sub.add_parser('pr-url', help="print the link that opens GitHub's pull request form "
+                                       'for the current branch with the title and the body '
+                                       'filled in, for the human to review and submit')
+    sp.add_argument('--repo', help='the repository the pull request goes to, as '
+                                   '<owner>/<repository> (default: from the remotes)')
+    sp.add_argument('--base', help='base branch (default: the target of the profile, else the '
+                                   'default branch of the remote)')
+    sp.add_argument('--head', help='the branch of the change, as <branch> or <owner>:<branch> '
+                                   '(default: where the current branch is pushed)')
+    sp.add_argument('--title', help='the title the human wrote')
+    sp.add_argument('--body-file', help='the description the human wrote (default: '
+                                        f'{weburl.DEFAULT_BODY} when it exists)')
+
     sp = sub.add_parser('guard', help='decide whether a shell command is allowed, blocked, or '
                                       'needs the human to confirm it (G1, G2, G3, G8, G9)')
     sp.add_argument('command', nargs=argparse.REMAINDER, help='the command, after --')
@@ -690,6 +763,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_range(args, prof, cwd, identities)
         if args.cmd == 'receipt':
             return cmd_receipt(args, prof)
+        if args.cmd == 'check-push':
+            return cmd_check_push(args, prof, cwd, identities)
+        if args.cmd == 'check-prebuild':
+            return cmd_check_prebuild(args, prof, cwd)
         if args.cmd == 'check-pr-body':
             return cmd_check_pr_body(args, prof, cwd)
         if args.cmd == 'check-issue-body':
@@ -702,6 +779,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_distributions(args)
         if args.cmd == 'merged-branches':
             return cmd_merged_branches(args, prof, cwd)
+        if args.cmd == 'pr-url':
+            return cmd_pr_url(args, prof, cwd)
         if args.cmd == 'guard':
             return cmd_guard(args, prof, cwd, identities)
         if args.cmd == 'run':

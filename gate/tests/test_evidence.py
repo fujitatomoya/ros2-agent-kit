@@ -12,15 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import helpers
-from ros2_gate import claims, evidence, guard, lint
+from ros2_gate import claims, cli, evidence, guard, lint
 from ros2_gate.findings import WARNING
 
 OSRA = helpers.load_profile('osra-ros2')
@@ -159,6 +162,81 @@ class PushGate(unittest.TestCase):
     def test_dry_run_and_delete_allowed(self):
         self.assertTrue(self.check('git push --dry-run').allowed)
         self.assertTrue(self.check('git push origin --delete old').allowed)
+
+
+class CheckPush(unittest.TestCase):
+    """G2 without a ``git push``, for a program that pushes in place of the agent."""
+
+    def setUp(self):
+        self.repo = helpers.new_repo()
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'branch', 'origin/rolling')
+        helpers.git(self.repo, 'checkout', '-q', '-b', 'feature')
+        helpers.commit(self.repo, 'work', signoff=True)
+
+    def cli(self, *argv, stdin=''):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch('sys.stdin', io.StringIO(stdin)):
+            code = cli.main(['--cwd', self.repo, '--profile', 'osra-ros2', '--json', *argv])
+        return code, json.loads(out.getvalue())
+
+    def test_report_names_every_problem(self):
+        helpers.commit(self.repo, 'oops no signoff')
+        report = guard.check_push(OSRA, IDS, self.repo)
+        self.assertFalse(report.ok)
+        errors = [f for f in report.findings if f.level == 'error']
+        self.assertEqual(sorted({f.gate for f in errors}), ['G1', 'G2'])
+        missing = next(f for f in errors if f.gate == 'G2')
+        self.assertIn('build and test', missing.message)
+        self.assertIn('verify-plan', missing.fix)
+
+    def test_passes_with_signed_commits_and_evidence(self):
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        report = guard.check_push(OSRA, IDS, self.repo)
+        self.assertTrue(report.ok, report.format_text())
+        notes = ' '.join(f.message for f in report.findings)
+        self.assertIn('colcon build', notes)
+        self.assertIn('colcon test', notes)
+
+    def test_a_change_after_the_evidence_fails_again(self):
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        Path(self.repo, 'file.txt').write_text('changed after the test\n')
+        self.assertFalse(guard.check_push(OSRA, IDS, self.repo).ok)
+
+    def test_agrees_with_the_guard_on_git_push(self):
+        def decided():
+            return guard.guard('git push', OSRA, IDS, cwd=self.repo).allowed
+        self.assertEqual(decided(), guard.check_push(OSRA, IDS, self.repo).ok)
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        self.assertEqual(decided(), guard.check_push(OSRA, IDS, self.repo).ok)
+        self.assertTrue(decided())
+
+    def test_command_line_exit_code_and_json(self):
+        code, data = self.cli('check-push')
+        self.assertEqual(code, cli.FAIL)
+        self.assertFalse(data['ok'])
+        self.assertIn('G2', [f['gate'] for f in data['findings'] if f['level'] == 'error'])
+        evidence.run_and_record(['sh', '-c', 'true # colcon build'], self.repo)
+        evidence.run_and_record(['sh', '-c', 'true # colcon test'], self.repo)
+        code, data = self.cli('check-push')
+        self.assertEqual(code, cli.PASS)
+        self.assertTrue(data['ok'])
+
+    def test_base_can_be_named(self):
+        report = guard.check_push(OSRA, IDS, self.repo, base='HEAD')
+        self.assertIn('no commits between', report.format_text())
+
+    def test_pr_body_from_standard_input(self):
+        template = str(helpers.FIXTURES / 'ros2_PULL_REQUEST_TEMPLATE.md')
+        code, data = self.cli('check-pr-body', '-', '--template', template, stdin='')
+        self.assertEqual(code, cli.FAIL)
+        self.assertFalse(data['ok'])
+        code, data = self.cli('check-pr-body', '-', '--template', template, '--draft',
+                              stdin=Path(template).read_text())
+        self.assertIn('G4', [f['gate'] for f in data['findings']])
 
 
 class Claims(unittest.TestCase):

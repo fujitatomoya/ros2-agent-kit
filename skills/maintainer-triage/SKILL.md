@@ -46,8 +46,12 @@ Run the gate first:
 ```bash
 gh pr checkout <n> --repo ros2/<repo>      # read-only on the repository, creates a local branch
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" --profile osra-ros2 check-range --base upstream/rolling
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-prebuild --base upstream/rolling   # what to read before any build or test
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" lint-file <changed files>
 ```
+
+`check-prebuild` gives the reading list for a change that somebody else wrote: the files that run in a build or a test or steer automation, and the added lines that download, start a program, or touch credentials.
+Nothing of the pull request is built, tested, or sent to ci.ros2.org before those parts are read; the `code-review` skill has the rule.
 
 Then answer:
 

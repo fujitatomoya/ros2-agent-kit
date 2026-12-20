@@ -60,7 +60,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 | Hooks | Claude Code and Codex through `hooks/hooks.json`; Gemini CLI through the generated `gemini` branch |
 | Tier C | `ci/action.yml` for GitHub Actions and `.pre-commit-hooks.yaml` for pre-commit, so the rules hold for contributors on any tool; the action also measures the size of the pull request |
 | Subagents | `contribution-auditor` audits a branch before the PR packet; `style-reviewer` reviews a diff against the style skills; both read-only |
-| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/pr_cleanup.py` finds what merged pull requests left in the clone and prints the plan to remove it; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
+| Tools | `tools/detect_packages.py` maps PR diffs to ROS packages; `tools/abi_status.py` reads the verdict of a pull request's ABI compliance check; `tools/ci_summary.py` summarizes Jenkins jobs on ci.ros2.org and build.ros2.org without their logs; `tools/pr_watch.py` waits for a review, a comment, or the checks of a pull request; `tools/pr_cleanup.py` finds what merged pull requests left in the clone and prints the plan to remove it; `tools/fetch_templates.py` caches an organization's templates; `tools/watch_sources.py` detects changes in the upstream policy documents |
 
 ## What the gates do
 
@@ -82,6 +82,7 @@ The overview deck tells the whole story in 20 slides: [open the rendered slides]
 G3 follows the OSRF policy: you write the description and the replies, and you stay responsible for what is submitted.
 It confirms through the harness's own permission prompt, which today only Claude Code can show from a hook.
 In Codex, Gemini CLI, and Claude Code's bypass-permissions mode it blocks the command and gives it to you to run, so nothing is submitted unconfirmed.
+For a new pull request the message also carries a link that opens GitHub's form with your title and description filled in, so you can read it in the browser and submit it there; `ros2-gate pr-url` prints the same link on demand.
 The table shows the `osra-ros2` profile; under `app` and `generic-dco` the agent may post, and G8 asks you to confirm instead of blocking.
 G8 only looks at commands that start work: checking out or comparing an end-of-life branch stays allowed.
 G9 asks under every profile, and its reason joins the one of G3 in the same prompt.
@@ -265,6 +266,24 @@ Or without pre-commit: `python3 gate/ros2-gate install-hooks` writes `commit-msg
 The action checks the commits, and measures the pull request with `check-size`: a large one gets a warning annotation, and the job fails only under a profile that denies it.
 It writes the report on the commits into the job summary, so the `ros2-gate` check on a pull request shows each finding and how many commits carry a receipt.
 
+## Calling the gate from another tool
+
+The hooks only see `git` and `gh`.
+A tool that pushes or opens the pull request for the agent, such as a gateway that holds the credentials outside a sandbox, asks the gate itself before it acts:
+
+```bash
+python3 gate/ros2-gate --cwd <checkout> --json check-push                      # before a push: G1 on every commit, G2 evidence
+python3 gate/ros2-gate --cwd <checkout> --json check-pr-body - --issue 1234 < body.md   # before a pull request: G4
+python3 gate/ros2-gate --cwd <checkout> --json check-target upstream/kilted    # before work on a branch: G8
+```
+
+Every `check-` subcommand prints `{"ok": ..., "findings": [...]}` with `--json`, takes the repository with `--cwd` and a profile with `--profile`, and exits with 0 for pass and 1 for fail.
+`check-pr-body` and `check-issue-body` read the text from standard input when the file is `-`.
+
+The gate runs `git` in the checkout, and git runs the programs that the configuration of a repository names.
+Run the gate where the checkout is trusted, which for a sandboxed agent is inside the sandbox, not on the host against files the agent can write.
+The evidence ledger is a record of what was run, written next to the checkout; it is not proof against an agent that sets out to forge it.
+
 ## Running the gate by hand
 
 ```bash
@@ -275,9 +294,12 @@ python3 gate/ros2-gate docs-impact                  # what the branch changes fo
 python3 gate/ros2-gate check-commit HEAD            # sign-off, identity, Assisted-by format, receipt
 python3 gate/ros2-gate receipt                      # the Checked-by trailer for a commit made in this session
 python3 gate/ros2-gate check-range                  # every commit since the merge base with rolling
+python3 gate/ros2-gate check-push                   # what G2 will say to a push: the commits and the evidence
+python3 gate/ros2-gate check-prebuild --base upstream/rolling   # what to read in somebody else's change before building it
 python3 gate/ros2-gate check-pr-body PR_BODY.md --issue 1234
 python3 gate/ros2-gate check-issue-body ISSUE_BODY.md --template bug_report
 python3 gate/ros2-gate guard -- gh pr create        # allow, block, or ask you to confirm, with the reason
+python3 gate/ros2-gate pr-url --title "Fix the timer"   # the link to GitHub's pull request form, filled in
 python3 gate/ros2-gate check-target upstream/kilted # is this branch a distribution past its end of life
 python3 gate/ros2-gate check-size                   # how large is this change, and where can it be split
 python3 gate/ros2-gate distributions                # every distribution, active or end of life
@@ -295,6 +317,36 @@ When a repository relies on its organization's default templates, cache them onc
 python3 tools/fetch_templates.py ros2
 ```
 
+## Somebody else's change
+
+A build runs the CMake and the setup code of a change, and the tests run its code, on your machine and with your credentials in reach.
+For a pull request from a stranger that comes after reading the change, so `ros2-gate check-prebuild` gives the reading list first, from git alone:
+
+```text
+change: 4 file(s) in 1 commit(s) since a843482a49
+authors: 1 by Somebody Else
+
+files to read before any build or test:
+  automation (steers CI, git hooks, submodules, or the commands the kit prints):
+    .github/workflows/ci.yml
+  build (runs when the packages are configured, generated, and built):
+    demo/CMakeLists.txt
+  test (runs in the tests):
+    demo/test/test_demo.py
+
+added lines to read, quoted from the change:
+  demo/CMakeLists.txt:12 [network] file(DOWNLOAD https://example.org/tool.tgz tool.tgz)
+  demo/test/test_demo.py:5 [runs a program] subprocess.run(["sh", "tool/run.sh"])
+```
+
+It also names instruction and configuration files that an agent or an editor loads from the checkout, such as a changed `AGENTS.md`, and a string that looks like a committed credential, by file and line and without repeating it.
+It is a reading list and not a verdict: most of what it names is ordinary, and a change can do harm in a way no pattern sees.
+The `code-review`, `maintainer-triage`, and `issue-review` skills read it before they build anything.
+
+The kit does not isolate the agent or the build.
+`verify-plan` finds a container that is already there, and nothing more.
+For a sandbox that keeps your write credentials away from the agent, see [`ros_maintainer_agent_harness`](https://github.com/wjwwood/ros_maintainer_agent_harness); [Calling the gate from another tool](#calling-the-gate-from-another-tool) is how such a tool asks the gate.
+
 ## CI on ci.ros2.org
 
 The `ci-trigger` skill composes `ros-ci-for-pr` commands with the packages detected from the PR diffs, shows the command, and runs it only after you confirm.
@@ -307,6 +359,24 @@ The detector also works on its own:
 ros-ci-for-pr --packages $(python3 tools/detect_packages.py ros2/demos#806)
 python3 tools/detect_packages.py --local     # packages touched by the current branch, no network
 ```
+
+The console of one of these jobs is megabytes of text, which no model should read.
+The `ci-status` and `buildfarm-triage` skills read a summary made by code instead: the result of each job, the failed tests by package with the first line of each error, and for a failed build the first error blocks of the console with their line numbers.
+
+```bash
+python3 tools/ci_summary.py https://build.ros2.org/job/Rdev__rclcpp__ubuntu_resolute_amd64/   # the last build of a job
+python3 tools/ci_summary.py ros2/rclcpp#3474 --sign-in                      # the jobs of the latest badge comment on the pull request
+python3 tools/ci_summary.py https://ci.ros2.org/job/ci_linux/12345/ --sign-in   # one build
+python3 tools/ci_summary.py ros2/rclcpp#3474 --sign-in --wait               # poll until no job is building
+```
+
+The script only reads.
+build.ros2.org answers without a login.
+ci.ros2.org answers for its jobs only to a signed-in user, so `--sign-in` sends your GitHub login and token to ci.ros2.org, and to no other host, the way `ros-ci-for-pr` signs in when it launches the jobs.
+Without the flag Jenkins never sees a token, and the script says when a server wants a login.
+On 2026-12-21 build.ros2.org answered the result, the test counts, and the warning count of a build, and put a check against automated clients in front of the test report and the console.
+The script says so in a note and does not try to get around the check; you read those two in the browser, from the link it prints.
+Exit codes: 0 every job succeeded, 1 a job failed, is unstable, was aborted, or was not built, 3 a job is still building, 4 the pull request links no CI job, 2 usage or API error.
 
 ## ABI check on the pull request
 
@@ -322,6 +392,23 @@ python3 tools/abi_status.py ros2/rclcpp#3474 --json   # the same, with the abidi
 
 The script only reads GitHub, and it uses `GITHUB_ACCESS_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
 Exit codes: 0 compatible or additions only, 1 incompatible or error, 3 no verdict yet, 4 no check in that repository, 2 usage or API error.
+
+## Waiting for a review
+
+Once a pull request is open you wait: for a review, a comment, the checks, the merge.
+An agent that asks GitHub again and again spends model turns on nothing, so a script does the asking and returns when there is something to read.
+
+```bash
+python3 tools/pr_watch.py ros2/rclcpp#3474                    # the state now: each reviewer's verdict, the comments, the checks
+python3 tools/pr_watch.py ros2/rclcpp#3474 --wait             # returns on a review, a comment, a new commit, finished or failed checks, the merge
+python3 tools/pr_watch.py ros2/rclcpp#3474 --wait --events reviews,checks --ignore your-login
+python3 tools/pr_watch.py ros2/rclcpp#3474 --wait --since 2026-12-20T09:00:00Z   # resume from the "as of" line of an earlier run
+```
+
+The `pr-prepare`, `create-pr`, and `review-respond` skills start it in the background.
+The script only reads GitHub and stores nothing; it polls with the ETag of the previous answer, and GitHub does not count an unchanged answer against the rate limit of your token.
+What it quotes from a review or a comment is data for the agent, and the reply stays yours to write.
+Exit codes: 0 the state was printed or an event occurred, 3 the time is up with nothing new, 2 usage or API error.
 
 ## Documentation that follows the code
 

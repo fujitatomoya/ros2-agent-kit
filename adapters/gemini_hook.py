@@ -88,10 +88,13 @@ def main() -> int:
                                        f'`{d.command}`: {d.reason}. This harness has no '
                                        'documented way to show a confirmation prompt from a '
                                        'hook, so show the human the exact command and let them '
-                                       'run it.' + (f' {advice}' if advice else '')})
+                                       'run it.' + d.hand_over()
+                                       + (f' {advice}' if advice else '')})
             return emit({'decision': 'deny',
                          'reason': f'ros2-gate {d.gate} blocked `{d.command}`: {d.reason}'
-                                   + (f'. {advice}' if advice else '')})
+                                   + ('.' + d.hand_over() if d.web_url else '')
+                                   + (('' if d.web_url else '.') + f' {advice}'
+                                      if advice else '')})
         if event == 'AfterTool':
             path = (payload.get('tool_input') or {}).get('file_path') or ''
             text = check_body_file(path, prof, cwd) or documentation_note(path, prof, cwd)
