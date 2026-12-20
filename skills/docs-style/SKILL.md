@@ -47,6 +47,11 @@ Build locally with `make html` when changing more than a sentence, and run `make
 The site was reorganized into sections such as `Get-Started`, `ROS-Framework`, `Developer-Tools`, and `The-ROS2-Project`, so page paths remembered from older versions are often wrong.
 Find the page in the repository tree, or check that the URL resolves, before citing it.
 
+## When the code changes
+
+This skill is about how a page is written.
+Which pages a change to the code makes wrong, here and in `ros2_documentation`, and how that change reaches them, is the `docs-sync` skill.
+
 ## Package README
 
 A package README states what the package does, how to build and run it, its parameters and interfaces (topics, services, actions with types and QoS), and a link to the design or API docs.

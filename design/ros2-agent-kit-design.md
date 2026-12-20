@@ -182,6 +182,7 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `run -- <cmd>` | Run a build, lint, or test command and record the result in the evidence ledger |
 | `evidence` | Print the evidence that matches the current tree; `--prune` drops the entries that can never match again |
 | `verify-plan` | Say how the repository is verified on this machine: its kind, the evidence G2 requires, the environments that can run the commands, and the commands, see section 6.4 |
+| `docs-impact` | Name what the branch changes for a user and the pages that mention it, in the repository and in a local checkout of the official documentation, and record the search in the ledger (G10, section 8.10) |
 | `check-claims` | Find verification claims in a message that have no matching evidence (G7) |
 | `lint-file` | Fast, advisory style check on edited files (G6) |
 | `check-target` | Say whether a branch belongs to a distribution that is past its end of life (G8) |
@@ -230,7 +231,16 @@ Profiles are JSON, not YAML, because the gate engine is standard-library Python 
       "backport_title": "[{Distro}] {original title}",
       "eol_target": "deny"
     },
-    "verification": {"build": "required", "tests": "required", "lint": "ament_lint_common"}
+    "verification": {"build": "required", "tests": "required", "lint": "ament_lint_common"},
+    "documentation": {
+      "impact": "advise",
+      "official": {
+        "repository": "github.com/ros2/ros2_documentation",
+        "sources": "source",
+        "history": ["source/Releases"],
+        "upcoming_release_label": ".. _upcoming-release:"
+      }
+    }
   }
 }
 ```
@@ -242,6 +252,9 @@ A profile written before this split, with the single `agent_may_post` flag, is r
 A profile without that rule is read as `allow`, and an unknown value as `deny`.
 `receipt.commit_trailer` is `recommended` or `off`, and it says whether the kit writes the receipt of section 6.7 on a commit.
 A profile without that rule and an unknown value are read as `off`, and no value requires a receipt.
+`documentation.impact` is `advise` for the G10 note of section 8.10, and a profile without the rule has no such gate.
+`documentation.official` names the repository that holds the official pages, the directory of its sources, the pages that record the past and are not updated, and the label that marks the release notes of the next distribution.
+`app` and `generic-dco` set it to `null`, so that only the pages of the repository itself are searched.
 
 Sources are referenced by id and described once in `policy/sources.json`, which carries the URL, the last-verified date, and the content hash for the watch job of section 11.2.
 The list of agent identities that may never author or sign off a commit lives in `policy/agent-identities.json`, shared by all profiles.
@@ -270,6 +283,8 @@ The tree hash covers `HEAD`, the diff of tracked files, and the contents of untr
 `ros2-gate evidence` prints only entries whose tree hash matches the current tree.
 Each entry is classified as build, test, or lint evidence from its command line; a `colcon test` run also counts as lint evidence because `ament_lint_auto` runs inside it.
 The classifier knows colcon, CMake, `make` by its targets, Sphinx, pytest, `unittest`, and the linters, including when the command runs through `docker exec` or `bash -c`.
+An entry can also be a search and not a run: `docs-impact` records where the changed names are mentioned as an entry of the kind `documentation`, with a one-line summary, see section 8.10.
+That kind counts for G10 only, never as a build or a test.
 The PR packet lists those entries as facts, and the agent may not state any other verification.
 G7 enforces the last point on the agent's final message: a sentence such as "all tests pass" without a successful test entry for the current tree produces an advisory.
 The tree hash covers the commit, so an entry can only match while its commit is checked out.
@@ -426,6 +441,7 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 | `contribute-preflight` | Identify repository and profile, confirm the issue is still valid and the approach is agreed, branch from `rolling` | M1 |
 | `commit` | Meaningful commits, sign-off, `Assisted-by` trailer, the receipt of section 6.7, separate commit for file moves | M1 |
 | `pr-prepare` | Build the PR packet, see section 8.2 | M1 |
+| `docs-sync` | Find the pages a branch makes wrong or incomplete, in the repository and in `ros2/ros2_documentation`, tell the human, change them, verify with the documentation build, and prepare the documentation pull request, see section 8.10 | M5 |
 | `issue-report` | Choose the tracker, search duplicates, gather environment facts, see section 8.3 | M1 |
 | `review-respond` | Explain review comments and implement code changes; never drafts replies | M2 |
 | `backport` | Rolling-first rule, backport title format, candidates and result read from the ABI check, optional hand-off to `ci-trigger` | M2 |
@@ -499,6 +515,7 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 | G6 | Source file edited | The ament linter for the file type when installed, else 100 columns, tabs, one sentence per line | Advise |
 | G7 | End of turn | Verification claims in the final message without matching evidence | Advise |
 | G8 | `git switch -c`, `git checkout -b`, `git worktree add -b`, or `git branch` creating a branch, and `gh pr create` or `gh pr edit` with a base | The start point or the base is the branch of a distribution whose `eol` date in `policy/distributions.json` has passed | Block under `osra-ros2`, confirm under `app` and `generic-dco` |
+| G10 | `PR_BODY.md` written, `git push`, and `gh pr create` | The branch changes what users see, and the ledger holds no documentation search for the current tree, see section 8.10 | Advise |
 
 G2 skips the range check when no base branch can be determined and allows `--dry-run` and branch deletions.
 It requires the kinds of evidence that the profile asks for and that the verification plan of section 6.4 has a command for.
@@ -507,6 +524,13 @@ A kind that the repository declares as not applicable is not required, and a rep
 The message of a block names `ros2-gate verify-plan` first and then the commands of this repository, because a harness shows only the start of a long reason.
 G2 reads the files of the repository only; it never asks a container engine, so it stays as fast as the other gates.
 G6 and G7 return `additionalContext` to the agent and never block; G7 stays quiet when the harness reports that a stop hook is already active, to avoid loops.
+
+G10 is advice as well, and it speaks at the three moments a pull request takes shape.
+When the packet is written it is `additionalContext` after G4 has passed.
+At a push that G2 allows it is `additionalContext` without a permission decision, so the permission flow of the harness stays as it is.
+At `gh pr create` its finding is added to the reason of G3, which the human reads in the confirmation prompt, and the whole note goes to the agent as context; where G3 blocks, the note is part of the message.
+It never turns an allowed command into a question, because whether a page is wrong is a judgment and a gate that asks about every header change would be confirmed without reading.
+Gemini CLI documents no way to add context before a tool runs, so there the note comes with the packet and inside a reason that denies.
 
 G8 exists to save the work.
 A pull request against an end-of-life distribution is closed upstream, so the gate stops at the first command that shows the target, which is the creation of the branch, and again at the pull request for a branch that was created another way.
@@ -558,6 +582,7 @@ Both are Markdown files with `name`, `description`, and `tools` front matter, li
 | Replies on GitHub, Discourse, Zulip | Help the human understand the comment | Draft or post the reply, even with confirmation |
 | Review findings and issue analysis | Report them to the human with file, line, and evidence | Post them as a review or a comment, or write the comment text |
 | CI jobs on ci.ros2.org | Detect packages, compose the command with the badge comment, run it after one confirmation that covers both | Launch without confirmation, post the badge comment without it, or add words of its own to the comment |
+| Documentation that a code change makes wrong | Find the pages, tell the human, change them, and prepare the pull request to the documentation repository | Write the description of that pull request, open it without confirmation, or say that the documentation needs no change without a search on the current tree |
 | Cleanup after a merge | Run the commands `pr_cleanup.py` printed, after one confirmation | Remove a branch the plan keeps, add or change a command, or delete the branch on the fork without the human choosing that step |
 
 ### 8.2 PR packet
@@ -572,6 +597,8 @@ It contains:
 4. A "Verification performed" block taken from the evidence ledger.
 5. Empty Description and user-facing-change sections, each with questions that prompt the human.
 6. A checklist: target branch is `rolling`, one feature per PR, documentation updated, "Allow edits by maintainers" selected.
+
+When the branch changes what users see, the verification block also names the pull request to the documentation repository, or quotes the ledger entry of the documentation search when no page had to change, see section 8.10.
 
 The human writes the description and confirms the submission.
 G3 holds the submit command until the human confirms it, and G4 checks the finished body.
@@ -623,6 +650,7 @@ Below the disclosure the kit adds its receipt, `Checked-by: ros2-gate:{version} 
 - Put file moves in a separate commit.
 - New features and infrastructure changes need a design document.
 - Changes to the RMW API require updating the tier 1 RMW implementations.
+- A change to what users see is documented: the pages of the repository in the same pull request, and docs.ros.org through a pull request to `ros2/ros2_documentation`, see section 8.10.
 - Respond to review within about one week.
 
 ### 8.6 CI on ci.ros2.org
@@ -786,6 +814,70 @@ Alternatives that were considered:
 | A new gate on `git branch -D` | git already refuses `-d` for unmerged work, the plan names the commit that restores a branch, and gates stay narrow |
 | A hook after every shell command to catch a fetch or a merge | It doubles the hook cost of every command for a rare event; the skills that end at a merge point to `pr-cleanup` instead |
 | A local record of the pull requests opened from the clone | GitHub finds the pull request by its head branch, so there is no state to keep and none to go stale |
+
+### 8.10 Documentation in step with the code
+
+A change to the code that users can see is finished when the pages that describe it are right again.
+The developer guide expects the public API of a package to be stated in its documentation, and the checklist of the PR packet has always had a line for it.
+It is still the part of a contribution that is overlooked most easily, because most pages of ROS 2 live in another repository, `ros2/ros2_documentation`, which a contributor to `rclcpp` has no reason to open.
+The result is a tutorial that names an option that is gone, and a release note that was never written.
+An agent overlooks it for the same reason: nothing in the repository it works in points at the pages.
+
+The work is split as in section 8.8.
+What the local files can answer is in the gate, what needs judgment is in a skill, and what reaches GitHub is a command the human confirms.
+
+**Finding what a user can see.**
+`ros2_gate.docs` reads the diff of the branch against its base, with uncommitted and untracked files, and names the user-facing parts of it.
+A file is one by its path: a header under `include/` outside `detail`, `impl`, `internal`, and `private`; a `.msg`, `.srv`, `.action`, or `.idl` file; a `ros2<command>/verb/` module; a launch file.
+A line is one by its content: `declare_parameter("name"`, an `add_argument('--option'`, a string that names an environment variable of the ROS prefixes, `DeclareLaunchArgument('name'`, a declaration in a public header, a `def` or `class` of a Python module, and an added deprecation marker.
+Tests, mocks, benchmarks, and vendored code are left out, and a header in which only comments changed is not a change for a user.
+The base is the nearest of the profile's target branch and the distribution branches, so a backport is compared with its distribution and not with `rolling`.
+
+**Searching the pages.**
+Each name that was removed or changed is searched with `git grep` as a fixed string and confirmed by a pattern for its kind, so `--once` does not match `--once-more` and an interface is found as `pkg/msg/Name`, `pkg::msg::Name`, and `from pkg.msg import Name`.
+A name that is a plain English word, such as a parameter called `rate`, counts only where the page writes it as code.
+A name that was only added is listed and not searched: no page can describe it yet, and a hit would be another use of a name that already existed.
+A name on more than 25 pages is counted and not listed, because it points at none of them.
+The repository's own `.md` and `.rst` files are searched in the working tree, without the changelogs.
+The official documentation is searched in a local checkout, found through `--docs`, `ROS2_GATE_DOCS`, or a directory with the repository's name next to the repository or in the workspace, and accepted only when one of its remotes has that name.
+The search reads the git objects of the upstream branch, `rolling` or the distribution of a backport, so a topic branch or unfinished work in that checkout does not matter and nothing there is touched.
+Pages that record the past, the release notes of earlier distributions, are left out, and the page that carries the label of the next release is named as the place for a release note.
+The report gives the commit and the date of the last fetch, because the gate cannot fetch and a search of old pages must say that it is one.
+
+**Recording.**
+A search that covered every place the profile names is written to the evidence ledger of section 6.4 as an entry of the kind `documentation`, with the summary of what was found.
+It is tied to the tree like every other entry, so it goes stale with the next change.
+A search without the official checkout is reported and not recorded, since P5 holds for "the documentation was checked" as it does for "the tests pass".
+
+**Telling.**
+G10 is the note for a branch with user-facing changes and no such entry, see section 7.2.
+It reaches the agent when the packet is written and at the push, and the human in the confirmation prompt of `gh pr create`, which is the last moment before a reviewer has to find it.
+The note names the command and the `docs-sync` skill, and it ends when the search is recorded, whatever the search found: the gate proves that somebody looked, and the skill is where the looking turns into a change.
+
+**Changing.**
+The `docs-sync` skill reads each named page against the diff, sorts the pages into wrong, incomplete, and still right, and tells the human before it edits.
+Documentation is something the agent may write (P4), so it changes the pages: those of the repository in the same branch, those of the official documentation on a branch from the upstream branch of its checkout.
+It verifies with the commands `verify-plan` prints for that repository, which for `ros2_documentation` are the Sphinx build, the tests, and the lint and spelling checks, and it runs the commands a changed page tells a reader to type.
+The pull request to the documentation repository is a pull request like any other: `pr-prepare` builds its packet there, the human writes its description, and G3 holds the command until they confirm.
+The two pull requests name each other as facts, and the documentation one is suggested as a draft until the code is merged, because pages on `rolling` describe the code on `rolling`.
+Backports of documentation are the maintainers' to request with a label, so the skill says which distributions the change applies to and opens none.
+
+The limit is stated wherever the result is shown.
+The search finds names, so a new default, another QoS, or a changed output behind unchanged names does not show, and a report without findings is not a statement that the documentation is right.
+The skill therefore has a step for behavior, in which the agent says what a user will notice and searches the words a page would use.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| A gate that blocks the push or the pull request until a documentation change exists | Whether a page is wrong is a judgment, many user-facing changes need no page, and a block that is wrong most of the time is overridden without reading |
+| Asking for confirmation at `gh pr create` for every user-facing change | A prompt at every header change is confirmed by habit; the finding joins the G3 prompt that is shown anyway |
+| Leaving it to the skills alone | A skill can be skipped, and this step is the one that is forgotten; the hook sees every pull request |
+| Searching docs.ros.org or the GitHub API from the gate | The gate engine makes no network call, and a hook must not wait on one; a checkout is what a contributor to the documentation needs anyway |
+| Cloning or fetching the documentation from the hook | Gates never change files silently, and a clone of that size is the human's choice |
+| Matching the code to the pages with the model at every push | It costs tokens at every push and is not repeatable; the model reads the pages once the search has named them |
+| A fixed map from package to page | The site was reorganized more than once, so a map goes stale; names are searched in the pages as they are |
+| Opening the documentation pull request automatically | P4 and G3: the human writes the description and confirms the command |
 
 ## 9. Multi-harness packaging
 
@@ -986,6 +1078,8 @@ The project is kept ready for donation from the first commit:
 | ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
 | Merged branches | Unit tests with temporary repositories: merge commit, squash, rebase, a squash of other content, a new branch without commits, a gone remote branch, long-lived names, a backport branch, worktrees, the time budget | Every PR |
 | Cleanup plan | Unit tests with temporary repositories and recorded API shapes, running the printed local commands: every decision of section 8.8, a fork's parent, answers for other branches, a failing API, worktrees, colcon output inside and above the repository, the packet, the ledger, waiting and its timeout | Every PR |
+| Documentation impact | Unit tests with temporary repositories: every kind of user-facing change, a rename, a comment-only change, a backport, the pages of a fixture documentation repository with its history, its release notes, and unfinished work in the checkout, the checkout lookup, the ledger entry, and the note through the guard and both adapters | Every PR |
+| Documentation impact, live | `docs-impact --no-record` on real checkouts of core repositories against a checkout of `ros2_documentation`, read for false hits | Every release |
 | Skill triggering | `claude plugin eval` cases under `evals/`: a prompt per skill with a `tool_used: Skill` grader, and must-not-trigger prompts with `min: 0`, `max: 0` | Every release |
 | Skill effect | Paired runs with the skill on and off, on a small set of real tasks | Every release |
 | End to end | A scripted contribution to a throwaway fork | Every release |
@@ -1010,6 +1104,8 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - The receipt on a commit is a statement by the contributor and not a signature: the kit holds no key, no profile can require a receipt, and the run of the gate in the CI of the target repository is the proof.
 - The verification plan reads repository files as data: a package name must match a fixed pattern before it reaches a command line, every printed command is shell-quoted, and commands found in workflow files are shown as hints and never run or proposed for running.
 - The environment inspection asks a container engine only when its endpoint is local, and runs one fixed, read-only probe in a container that already has the repository mounted.
+- The documentation search reads a second repository, the checkout of the official documentation, through its git objects only: it never fetches, checks out, or writes there, and a directory is accepted only when one of its remotes names that repository.
+  Names taken from the diff reach `git grep` as fixed strings after `-e`, never as options or patterns, and the pages it reads are data.
 
 ## 14. Roadmap
 
@@ -1020,7 +1116,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | M2 | Code-rule skills, evidence ledger with G2, review and backport skills, evaluation harness | Lint and test evidence enforced before push |
 | M3 | Application development skills, distribution matrix in CI | A new package built and tested on every active distribution |
 | M4 | Maintainer skills: `maintainer-triage`, `ci-status`, `buildfarm-triage`, `rosdistro-release`, `contribution-report`; review whether to open the project to other owners | Decision recorded in this document |
-| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup` | A trigger evaluation for each skill |
+| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup`, and `docs-sync` with `docs-impact` and G10 | A trigger evaluation for each skill |
 | Later | Propose donation to the ROS 2 mainline | Accepted by the PMC |
 
 ## 15. Risks
@@ -1088,6 +1184,11 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-20 | The kit does not sign commits. Everything that could sign runs on the contributor's machine, so a signature made there proves nothing to a maintainer. A commit made through the kit carries a receipt instead, the trailer `Checked-by: ros2-gate:{version} [{profile}]`, which is a statement under the human's sign-off. `check-commit` and `check-range` hold the commit to it, and their run in the CI of the target repository is the proof. |
 | 2026-12-20 | No profile can require a receipt, because a required trailer locks out the contributors who do not use the kit and stops nobody who types it. `osra-ros2` and `generic-dco` recommend it, and `app` turns it off. A receipt that names another profile than the check is a warning, because it shows a session that enforced other rules, such as a fork without the `upstream` remote. |
 | 2026-12-20 | The CI action writes its report into the job summary, where a maintainer reads it on the pull request. This repository's own CI calls the action with `generic-dco`, the profile a session here detects, instead of forcing `osra-ros2`, so that a receipt and the check name the same profile; the two profiles have the same rules for a commit. |
+| 2026-12-20 | Documentation that a code change makes wrong is in scope: `ros2-gate docs-impact` names what a branch changes for a user and the pages that mention it, in the repository and in a local checkout of `ros2/ros2_documentation`, and the `docs-sync` skill changes the pages and prepares the documentation pull request. The gate finds names with `git grep` and judges nothing; the model reads the pages it names. |
+| 2026-12-20 | G10 is advice and never a block or a question, because whether a page is wrong is a judgment and many user-facing changes need no page. It speaks when the packet is written, at the push, and inside the G3 reason at `gh pr create`, so the human learns of it before the pull request is open, and a recorded search for the current tree ends it. |
+| 2026-12-20 | The official documentation is read from a local checkout, at the upstream branch that matches the base of the work, through git objects. The gate makes no network call, so it reports the date of the last fetch instead of fetching, and a search that did not cover the official pages is reported and not recorded. |
+| 2026-12-20 | The documentation repository is a rule of the profile, `documentation.official`, with its source directory, its history pages, and the label of the next release notes, so another organization names its own; `app` and `generic-dco` name none and search their own pages only. |
+| 2026-12-20 | A name that a branch only adds is listed and not searched, after a first version listed pages for every call in new inline code of `rclcpp`; a plain English word counts only where a page writes it as code. Both were found by running the search on the recent history of `rclcpp`, `rcl`, `rclpy`, `ros2cli`, `launch`, and `rosbag2`. |
 
 ### 16.2 Open
 
@@ -1095,6 +1196,7 @@ No design questions are open.
 The hook-file question of section 9.3 was settled in M0.
 Four items await a real-world run that only the owner can do: the generated Gemini branch and the Jenkins credential handling of section 8.6 (M1 exit criteria), the first `claude plugin eval` run of `evals/`, the first pass of the distribution matrix on GitHub, and the G3 confirmation prompt in a live Claude Code session.
 Whether a hook's `ask` decision still prompts in Claude Code's bypass-permissions mode is not documented, so G3 blocks there until it is.
+The G10 note at a push uses the `additionalContext` output of `PreToolUse` without a permission decision, which Claude Code and Codex document as a field; that it reaches the model and leaves the permission flow unchanged awaits a live session in each, and the note at the packet and in the G3 reason does not depend on it.
 The ownership review of M4 is recorded in section 16.1 when the owner decides.
 How the installed `ros-ci-for-pr` authenticates to Jenkins, and whether that works inside an agent session, is confirmed in M1 before `ci-trigger` ships.
 

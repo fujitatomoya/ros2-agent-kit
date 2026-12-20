@@ -29,6 +29,15 @@ The human writes the description, and the pull request is opened only after they
   Only entries printed here may be listed.
   If nothing is listed, run `ros2-gate verify-plan` and then the `ros2-gate run -- ...` commands it prints for this machine, or write "none" and tell the user.
 - Which packages the branch touches: `python3 tools/detect_packages.py --local`.
+- What the branch changes for a user, and the pages that mention it, in this repository and in `ros2/ros2_documentation`:
+
+  ```bash
+  python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" docs-impact
+  ```
+
+  Tell the human which pages it names before you build the packet.
+  The `docs-sync` skill covers the change to those pages and the pull request to the documentation repository.
+  Gate G10 adds a note when the packet is written, at the push, and at `gh pr create`, for as long as no search is recorded for the current tree; it stops nothing.
 
 ## 2. Get the template
 
@@ -51,6 +60,8 @@ Fill in only the factual parts:
 - An "Additional Information" block titled "Verification performed" listing the evidence entries verbatim (command, exit code, commit).
 - A `Depends-On: ros2/<repo>#<n>` line of its own in that block for every unmerged pull request in another repository that this branch needs to build; ask the human which ones.
   The ABI check builds the pull request together with them.
+- A line of its own in that block for the documentation, when the branch changes what users see: the pull request to the documentation repository as `ros2/ros2_documentation#<n>`, or the `docs-impact` entry of the ledger verbatim when no page had to change.
+  Whether and how the change is user-facing stays the human's section.
 - No statement about ABI compatibility.
   The repository's ABI check posts its verdict on the pull request; see section 5.
   A local `abidiff` run that is in the evidence ledger is listed like any other verification.
@@ -64,7 +75,7 @@ Start the file with a checklist in an HTML comment so GitHub hides it:
 <!-- ros2-agent-kit checklist (delete when done)
 - [ ] target branch is rolling
 - [ ] one feature per PR, no incidental changes
-- [ ] documentation updated if behavior changed
+- [ ] documentation updated if behavior changed; run: python3 gate/ros2-gate docs-impact
 - [ ] "Allow edits by maintainers" is selected
 - [ ] every commit is signed off; run: python3 gate/ros2-gate check-range
 -->

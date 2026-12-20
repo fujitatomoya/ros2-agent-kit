@@ -63,6 +63,32 @@ def new_repo(name='Jane Developer', email='jane@example.com', remote=None) -> st
     return repo
 
 
+def public_header_change(remote='git@github.com:ros2/rclcpp.git') -> str:
+    """A repository whose topic branch renames a function of a public header (for G10)."""
+    repo = new_repo(remote=remote)
+    header = Path(repo, 'pkg', 'include', 'pkg', 'node.hpp')
+    header.parent.mkdir(parents=True)
+    header.write_text('void old_name();\n')
+    Path(repo, '.github').mkdir()
+    Path(repo, '.github', 'PULL_REQUEST_TEMPLATE.md').write_text(
+        (FIXTURES / 'ros2_PULL_REQUEST_TEMPLATE.md').read_text())
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-s', '-m', 'base')
+    git(repo, 'branch', 'origin/rolling')
+    git(repo, 'checkout', '-q', '-b', 'feature')
+    header.write_text('void new_name();\n')
+    git(repo, 'commit', '-q', '-s', '-a', '-m', 'Rename old_name')
+    return repo
+
+
+def draft_pr_body() -> str:
+    """The pull request template as an agent leaves it: the facts, and no description yet."""
+    text = (FIXTURES / 'ros2_PULL_REQUEST_TEMPLATE.md').read_text()
+    return text.replace('Fixes # (issue)', 'Fixes #12').replace(
+        '### Additional Information', 'Yes, Claude Code helped with the implementation.\n\n'
+                                      '### Additional Information')
+
+
 def commit(repo: str, message: str, filename='file.txt', author=None, signoff=False) -> str:
     path = Path(repo) / filename
     path.write_text(path.read_text() + 'x\n' if path.exists() else 'x\n')

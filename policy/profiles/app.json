@@ -42,6 +42,10 @@
       "build": "required",
       "tests": "required",
       "lint": "ament_lint_common"
+    },
+    "documentation": {
+      "impact": "advise",
+      "official": null
     }
   }
 }
