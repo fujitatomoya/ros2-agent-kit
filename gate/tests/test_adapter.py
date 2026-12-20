@@ -131,6 +131,20 @@ class Adapter(unittest.TestCase):
             self.assertIn('G3', err, name)
             self.assertIn('let them run it', err, name)
 
+    def test_the_fallback_carries_the_link_to_the_pull_request_form(self):
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'checkout', '-q', '-b', 'topic')
+        command = 'gh pr create --title "Fix it" --base rolling'
+        code, out, err = run_hook(self.gh(command))
+        self.assertEqual(code, 2)
+        self.assertIn('let them run it', err)
+        self.assertIn('https://github.com/ros2/rclcpp/compare/rolling...topic?quick_pull=1'
+                      '&title=Fix%20it', err)
+        # Where the prompt is shown, the human confirms the command and needs no link.
+        code, out, err = run_hook(self.gh(command), env={'CLAUDE_PROJECT_DIR': self.repo})
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('compare', out)
+
     def test_pre_tool_use_blocks_comments_even_in_claude_code(self):
         code, out, err = run_hook(self.gh('gh pr comment 1 -b done'),
                                   env={'CLAUDE_PROJECT_DIR': self.repo})

@@ -23,6 +23,9 @@ on a pull request that is too large to review, with a note at the commit that ta
 over a number of the profile.
 G10 adds a note to ``git push`` and ``gh pr create`` when the branch changes what users see
 and no documentation search is recorded; it is advice and changes no decision.
+
+A ``gh pr create`` that G3 holds also carries a link to GitHub's pull request form with the
+same title and body, for a harness that cannot show a confirmation prompt.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
-from . import distros, docs, evidence, gitinfo, size, verification
+from . import distros, docs, evidence, gitinfo, size, verification, weburl
 from .findings import Report
 from .identities import AgentIdentities
 from .profile import Profile
@@ -81,6 +84,9 @@ class Decision:
     command: Optional[str] = None
     advice: Optional[str] = None       # a note for the agent that stops nothing
     advice_gate: Optional[str] = None  # the gate of the note, when it is not ``gate``
+    # For a held ``gh pr create``: the link that opens the same pull request in the browser.
+    web_url: Optional[str] = None
+    web_note: Optional[str] = None
 
     @property
     def allowed(self) -> bool:
@@ -101,7 +107,21 @@ class Decision:
         if self.advice:
             d['advice'] = self.advice
             d['advice_gate'] = self.advice_gate or self.gate
+        if self.web_url:
+            d['web_url'] = self.web_url
+        if self.web_note:
+            d['web_note'] = self.web_note
         return d
+
+    def hand_over(self) -> str:
+        """What to tell the human about the link, or '' when the command has none."""
+        if not self.web_url:
+            return ''
+        text = (' Or give the human this link once the branch is pushed; it opens the pull '
+                'request form with the same title'
+                + (' and description' if not self.web_note else '')
+                + ', for them to read and submit in the browser: ' + self.web_url)
+        return text + (f' ({self.web_note})' if self.web_note else '')
 
 
 def tokenize(command: str) -> List[str]:
@@ -669,6 +689,10 @@ def guard(command: str, profile: Profile, identities: AgentIdentities,
             d = _guard_git(seg, profile, identities, cwd, today)
         elif prog == 'gh':
             d = _guard_gh(seg, profile, today, cwd)
+            if not d.allowed and 'G3' in (d.gate or ''):
+                link = weburl.for_gh_command(seg, profile, cwd)
+                if link is not None:
+                    d.web_url, d.web_note = link.url, link.note
             if _opens_pull_request(seg):
                 d = _documentation_advice(d, profile, cwd)
         else:

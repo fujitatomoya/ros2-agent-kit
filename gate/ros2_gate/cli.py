@@ -32,7 +32,7 @@ from typing import List, Optional
 from . import (__version__, body, claims as claims_mod, commit, distros, docs,
                doctor as doctor_mod, environment, evidence, gitinfo, guard, lint,
                merged as merged_mod, prebuild, profile as profile_mod, receipt, size,
-               verification)
+               verification, weburl)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -572,6 +572,25 @@ def cmd_distributions(args) -> int:
     return PASS
 
 
+def cmd_pr_url(args, prof, cwd) -> int:
+    """The link that opens GitHub's pull request form for the current branch."""
+    link = weburl.build(prof, cwd, repo=args.repo, base=args.base, head=args.head,
+                        title=args.title, body_file=args.body_file)
+    if args.json:
+        print(json.dumps(link.to_dict(), indent=2))
+        return PASS
+    print(link.url)
+    carried = ('the title and the description' if link.title and link.body_included else
+               'the description' if link.body_included else
+               'the title' if link.title else 'no title and no description')
+    print(f'ros2-gate: a pull request from {link.head} into {link.base} of {link.repository}, '
+          f'with {carried} filled in; the human reads it in the browser and presses '
+          '"Create pull request", once the branch is pushed', file=sys.stderr)
+    if link.note:
+        print(f'ros2-gate: {link.note}', file=sys.stderr)
+    return PASS
+
+
 def cmd_guard(args, prof, cwd, identities) -> int:
     words = list(args.command)
     if words and words[0] == '--':
@@ -587,6 +606,8 @@ def cmd_guard(args, prof, cwd, identities) -> int:
         print('allow')
     else:
         print(f'{decision.decision} ({decision.gate}): {decision.reason}')
+        if decision.web_url:
+            print(f'link: {decision.web_url}')
     if decision.advice and not args.json:
         print(f'note ({decision.advice_gate or decision.gate}, advisory): {decision.advice}')
     if decision.allowed:
@@ -709,6 +730,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--all', action='store_true',
                     help='also list the branches that still hold work of their own')
 
+    sp = sub.add_parser('pr-url', help="print the link that opens GitHub's pull request form "
+                                       'for the current branch with the title and the body '
+                                       'filled in, for the human to review and submit')
+    sp.add_argument('--repo', help='the repository the pull request goes to, as '
+                                   '<owner>/<repository> (default: from the remotes)')
+    sp.add_argument('--base', help='base branch (default: the target of the profile, else the '
+                                   'default branch of the remote)')
+    sp.add_argument('--head', help='the branch of the change, as <branch> or <owner>:<branch> '
+                                   '(default: where the current branch is pushed)')
+    sp.add_argument('--title', help='the title the human wrote')
+    sp.add_argument('--body-file', help='the description the human wrote (default: '
+                                        f'{weburl.DEFAULT_BODY} when it exists)')
+
     sp = sub.add_parser('guard', help='decide whether a shell command is allowed, blocked, or '
                                       'needs the human to confirm it (G1, G2, G3, G8, G9)')
     sp.add_argument('command', nargs=argparse.REMAINDER, help='the command, after --')
@@ -745,6 +779,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_distributions(args)
         if args.cmd == 'merged-branches':
             return cmd_merged_branches(args, prof, cwd)
+        if args.cmd == 'pr-url':
+            return cmd_pr_url(args, prof, cwd)
         if args.cmd == 'guard':
             return cmd_guard(args, prof, cwd, identities)
         if args.cmd == 'run':
