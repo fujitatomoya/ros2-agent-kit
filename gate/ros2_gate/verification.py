@@ -202,6 +202,11 @@ def _packages(top: Path, files: List[str]) -> List[Package]:
     return found
 
 
+def packages(top: Path) -> List[Package]:
+    """The colcon packages of the repository at ``top``."""
+    return _packages(top, _files(top))
+
+
 def _changed_files(top: Path, profile: Optional[Profile]) -> List[str]:
     """Files that differ from the base branch, plus untracked ones."""
     base = commit_checks.default_base(profile, str(top)) if profile is not None else None

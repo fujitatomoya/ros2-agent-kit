@@ -152,6 +152,50 @@ class Adapter(unittest.TestCase):
         code, out, err = run_hook(p)
         self.assertEqual(code, 0, err)
 
+    def large_change(self, lines):
+        """A topic branch with staged and committed changes of this many lines each."""
+        helpers.commit(self.repo, 'base', signoff=True)
+        helpers.git(self.repo, 'switch', '-q', '-c', 'topic')
+        for name in ('committed.cpp', 'staged.cpp'):
+            Path(self.repo, name).write_text('int x;\n' * lines)
+            helpers.git(self.repo, 'add', name)
+            if name == 'committed.cpp':
+                helpers.git(self.repo, 'commit', '-q', '-s', '-m', 'grow')
+
+    def test_pre_tool_use_adds_a_note_to_the_commit_that_passes_a_size(self):
+        self.large_change(300)      # 300 lines committed, 600 with the staged file: past 500
+        for env in ({'CLAUDE_PROJECT_DIR': self.repo}, {'PLUGIN_ROOT': '/x'}):
+            code, out, err = run_hook(self.gh('git commit -s -m "more"'), env=env)
+            self.assertEqual(code, 0, err)
+            output = json.loads(out)['hookSpecificOutput']
+            # Context only: a permission decision here would skip or force the prompt.
+            self.assertEqual(sorted(output), ['additionalContext', 'hookEventName'])
+            self.assertIn('ros2-gate G9 (advisory): with this commit the branch is 600 lines',
+                          output['additionalContext'])
+            self.assertIn('pr-split', output['additionalContext'])
+            self.assertTrue(output['additionalContext'].endswith('the steps.'),
+                            output['additionalContext'])
+        code, out, err = run_hook(self.gh('git commit -m "unsigned"'))
+        self.assertEqual((code, out), (2, ''))
+        self.assertIn('G1', err)
+
+    def test_pre_tool_use_asks_before_a_pull_request_over_the_size_limit(self):
+        self.large_change(600)      # 600 lines committed: under the limit of 1000
+        code, out, err = run_hook(self.gh('gh pr create --fill'),
+                                  env={'CLAUDE_PROJECT_DIR': self.repo})
+        self.assertNotIn('G9', json.loads(out)['hookSpecificOutput']['permissionDecisionReason'])
+        helpers.git(self.repo, 'commit', '-q', '-s', '-m', 'grow again')    # 1200 lines
+        code, out, err = run_hook(self.gh('gh pr create --fill'),
+                                  env={'CLAUDE_PROJECT_DIR': self.repo})
+        self.assertEqual(code, 0, err)
+        decision = json.loads(out)['hookSpecificOutput']
+        self.assertEqual(decision['permissionDecision'], 'ask')
+        self.assertIn('ros2-gate G9, G3: this pull request is 1200 lines in 2 files against '
+                      'rolling, over the 1000 lines', decision['permissionDecisionReason'])
+        code, out, err = run_hook(self.gh('gh pr create --fill', turn_id='turn-1'))
+        self.assertEqual((code, out), (2, ''))
+        self.assertIn('ros2-gate G9, G3 needs the human to confirm', err)
+
     def test_pre_tool_use_ignores_other_tools(self):
         p = payload('PreToolUse', self.repo, tool_name='Read',
                     tool_input={'file_path': '/etc/hosts'}, tool_use_id='t1')

@@ -179,19 +179,27 @@ def check_message_file(path: str, profile: Profile, identities: AgentIdentities,
     return check_message(message, name, email, profile, identities, subject=path)
 
 
-def default_base(profile: Profile, cwd: Optional[str] = None) -> Optional[str]:
-    """Pick the base ref for ``check-range``: the profile target branch, then common defaults."""
+def default_base_ref(profile: Profile, cwd: Optional[str] = None, wanted: Optional[str] = None,
+                     head: str = 'HEAD') -> Optional[Tuple[str, str]]:
+    """``(ref, merge base with head)`` of the base branch: ``wanted`` when it is given, then
+    the profile target branch, then common defaults."""
     candidates: List[str] = []
-    target = profile.rule('branching.target')
-    if target:
-        candidates += [f'upstream/{target}', f'origin/{target}', target]
+    for name in (wanted, profile.rule('branching.target')):
+        if name:
+            candidates += [f'upstream/{name}', f'origin/{name}', name]
     candidates += ['upstream/HEAD', 'origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']
     for ref in candidates:
         if gitinfo.ref_exists(ref, cwd):
-            base = gitinfo.merge_base(ref, 'HEAD', cwd)
+            base = gitinfo.merge_base(ref, head, cwd)
             if base:
-                return base
+                return ref, base
     return None
+
+
+def default_base(profile: Profile, cwd: Optional[str] = None) -> Optional[str]:
+    """Pick the base ref for ``check-range``: the profile target branch, then common defaults."""
+    found = default_base_ref(profile, cwd)
+    return found[1] if found else None
 
 
 def check_range(profile: Profile, identities: AgentIdentities, base: Optional[str] = None,

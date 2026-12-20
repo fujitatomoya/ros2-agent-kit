@@ -3,7 +3,8 @@ name: contribute-preflight
 description: >
   Start a contribution to a ROS 2 mainline repository (ros2/*, ament/*) the right way:
   identify the repository and its policy profile, confirm the issue is still valid and the
-  approach is agreed, add the upstream remote, and branch from rolling. Use this whenever
+  approach is agreed, size up the change and say when it needs a discussion or a split first,
+  add the upstream remote, and branch from rolling. Use this whenever
   the user wants to fix, implement, or contribute something to an upstream ROS 2 repository,
   mentions an issue number in a ros2 repo, or asks how to start a PR for ROS 2, and do it
   before any code is written.
@@ -56,7 +57,21 @@ ROS 2 wants discussion before implementation for anything beyond a trivial fix.
    Do not start coding on a stale or undiscussed issue.
 4. If the user has no issue and the change is more than a typo fix, recommend opening one first with `issue-report`.
 
-## 3. Remotes and branch
+## 3. The size of the change
+
+Size it up before any code is written: which packages, which public headers or interface definitions, and roughly how many lines.
+
+1. A larger change or a change to an API is discussed first: on the issue, and on [ROS Discourse](https://discourse.openrobotics.org/c/ros/111), which is where upstream asks for such a proposal before the work starts.
+   A new feature needs a design discussion, and in the ROS 2 core a design document.
+   If the issue does not show that agreement, say so and stop; the post is the human's to write, and you give them the facts and the open questions for it.
+2. A change that will pass about 500 lines is planned as a series of small pull requests before the first line is written.
+   Show the human the series, and start with its first part only.
+3. The `pr-split` skill has the table of what is discussed where, and the order of a series.
+
+Gate G9 measures the branch later, with `ros2-gate check-size`: it adds a note to the commit that takes the branch over 500 lines, and asks the human to confirm a pull request over 1000.
+Planning now is what saves the work.
+
+## 4. Remotes and branch
 
 Most contributors work on a fork.
 The upstream remote is what selects the policy profile, so add it when missing:
@@ -72,10 +87,10 @@ Rules:
 
 - Branch from and target `rolling`.
   A fix for a released distribution is backported after it is merged on `rolling`; see the `backport` skill.
-- One topic per branch and per PR.
+- One topic per branch and per PR, and one part of a series per branch.
 - Do not reuse a branch that already has an open PR for another change.
 
-## 4. Identity
+## 5. Identity
 
 Check that git will commit as the human:
 
@@ -86,7 +101,7 @@ git var GIT_AUTHOR_IDENT
 If the identity is missing or belongs to an agent, ask the user to set `user.name` and `user.email` before continuing.
 Never set them yourself.
 
-## 5. Record the context
+## 6. Record the context
 
 Write `.ros2-agent-kit/context.json` at the repository root so `pr-prepare` can fill in the issue number and base branch later:
 
@@ -95,4 +110,4 @@ Write `.ros2-agent-kit/context.json` at the repository root so `pr-prepare` can 
 ```
 
 Add `.ros2-agent-kit/` to `.git/info/exclude` if it is not already there.
-Then summarize in a few lines: repository, profile, issue and its status, branch, and the rules that will be enforced.
+Then summarize in a few lines: repository, profile, issue and its status, the expected size and the series when there is one, branch, and the rules that will be enforced.

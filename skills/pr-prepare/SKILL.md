@@ -29,6 +29,15 @@ The human writes the description, and the pull request is opened only after they
   Only entries printed here may be listed.
   If nothing is listed, run `ros2-gate verify-plan` and then the `ros2-gate run -- ...` commands it prints for this machine, or write "none" and tell the user.
 - Which packages the branch touches: `python3 tools/detect_packages.py --local`.
+- How large the change is:
+
+  ```bash
+  python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-size --head HEAD
+  ```
+
+  When it warns, tell the human the numbers and the split it suggests before you build the packet, and use `pr-split` when they want the split.
+  Over the limit of the profile, gate G9 adds its reason to the confirmation of section 4.
+  When it names public headers or interface files, ask the human where the API change was agreed, and give them the link for the description.
 - What the branch changes for a user, and the pages that mention it, in this repository and in `ros2/ros2_documentation`:
 
   ```bash
@@ -75,6 +84,7 @@ Start the file with a checklist in an HTML comment so GitHub hides it:
 <!-- ros2-agent-kit checklist (delete when done)
 - [ ] target branch is rolling
 - [ ] one feature per PR, no incidental changes
+- [ ] small enough to review; run: python3 gate/ros2-gate check-size --head HEAD
 - [ ] documentation updated if behavior changed; run: python3 gate/ros2-gate docs-impact
 - [ ] "Allow edits by maintainers" is selected
 - [ ] every commit is signed off; run: python3 gate/ros2-gate check-range

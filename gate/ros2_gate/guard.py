@@ -17,8 +17,10 @@
 Only ``git`` and ``gh`` invocations are inspected. Everything else is allowed
 so the gate stays narrow and fast next to other plugins' hooks.
 
-G1 is on ``git commit``, G2 on ``git push``, G3 on ``gh`` commands that write to GitHub, and
-G8 on a new branch or a pull request that targets a distribution past its end of life.
+G1 is on ``git commit``, G2 on ``git push``, G3 on ``gh`` commands that write to GitHub,
+G8 on a new branch or a pull request that targets a distribution past its end of life, and G9
+on a pull request that is too large to review, with a note at the commit that takes the branch
+over a number of the profile.
 G10 adds a note to ``git push`` and ``gh pr create`` when the branch changes what users see
 and no documentation search is recorded; it is advice and changes no decision.
 """
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
 from . import commit as commit_checks
-from . import distros, docs, evidence, gitinfo, verification
+from . import distros, docs, evidence, gitinfo, size, verification
 from .identities import AgentIdentities
 from .profile import Profile
 
@@ -172,7 +174,7 @@ def _parse_git_commit_args(args: List[str]) -> dict:
     """Extract what G1 needs from ``git commit`` arguments."""
     info = {'signoff': False, 'no_signoff': False, 'amend': False, 'no_edit': False,
             'no_verify': False, 'author': None, 'messages': [], 'message_file': None,
-            'reuse': None}
+            'reuse': None, 'all': False}
     i = 0
     while i < len(args):
         tok = args[i]
@@ -190,6 +192,8 @@ def _parse_git_commit_args(args: List[str]) -> dict:
                 info['no_edit'] = True
             elif name in ('--no-verify',):
                 info['no_verify'] = True
+            elif name == '--all':
+                info['all'] = True
             elif name in _GIT_COMMIT_VALUE_FLAGS:
                 if not has_eq:
                     value = args[i + 1] if i + 1 < len(args) else ''
@@ -213,6 +217,8 @@ def _parse_git_commit_args(args: List[str]) -> dict:
                     info['signoff'] = True
                 elif ch == 'n':
                     info['no_verify'] = True
+                elif ch == 'a':
+                    info['all'] = True
                 elif ch in 'mFCc':
                     rest = tok[j + 1:]
                     if not rest:
@@ -378,7 +384,20 @@ def _guard_git(tokens: List[str], profile: Profile, identities: AgentIdentities,
         if not info['signoff'] and known is not True:
             return Decision(BLOCK, 'G1', 'DCO sign-off is required; add -s (--signoff) to '
                                          'git commit so the Signed-off-by trailer matches the author')
-    return Decision(ALLOW)
+    return _commit_size_note(info, profile, cwd)
+
+
+def _commit_size_note(info: dict, profile: Profile, cwd: Optional[str]) -> Decision:
+    """G9 while the work goes on: a note at the commit that takes the branch over a number."""
+    if not profile.rule(size.SECTION):
+        return Decision(ALLOW)
+    try:
+        advice = size.commit_advice(profile, cwd, all_tracked=info['all'])
+    except (gitinfo.GitError, OSError, ValueError):
+        advice = None
+    if not advice:
+        return Decision(ALLOW)
+    return Decision(ALLOW, size.GATE, advice=advice, advice_gate=size.GATE)
 
 
 def _guard_git_push(args: List[str], profile: Profile, identities: AgentIdentities,
@@ -522,20 +541,57 @@ def _gh_pr_base(tokens: List[str]) -> Optional[str]:
     return None
 
 
-def _guard_gh(tokens: List[str], profile: Profile,
-              today: Optional[datetime.date] = None) -> Decision:
-    """G8 on the base branch of a pull request, then G3 on what is sent to GitHub."""
+def _flag_value(tokens: List[str], flags: Tuple[str, ...]) -> Optional[str]:
+    for i, tok in enumerate(tokens):
+        if tok in flags and i + 1 < len(tokens):
+            return tokens[i + 1]
+        if tok.startswith('--') and tok.split('=', 1)[0] in flags and '=' in tok:
+            return tok.split('=', 1)[1]
+    return None
+
+
+def _size_decision(tokens: List[str], profile: Profile, cwd: Optional[str]) -> Optional[Decision]:
+    """G9: a decision when ``gh pr create`` opens a pull request over the limit of the profile."""
+    positional = [t for t in tokens[1:] if not t.startswith('-')]
+    if positional[:2] != ['pr', 'create'] or size.mode(profile) == 'allow':
+        return None
+    try:
+        # --head names the branch of the pull request, as owner:branch from a fork.
+        head = (_flag_value(tokens, ('--head', '-H')) or '').rsplit(':', 1)[-1]
+        target = head if head and gitinfo.ref_exists(head, cwd) else 'HEAD'
+        measured = size.measure(profile, cwd, target=target, wanted=_gh_pr_base(tokens))
+        if measured is None:
+            return None
+        found = size.limits(profile, cwd, measured.base)
+    except (gitinfo.GitError, OSError, ValueError):
+        return None
+    if size.level(measured.lines, found) != 'limit':
+        return None
+    reason = size.pull_request_reason(measured, found)
+    if found.mode == 'deny':
+        return Decision(BLOCK, size.GATE, reason)
+    return Decision(ASK, size.GATE, reason + '; when the maintainers agreed to this size, the '
+                                             'human confirms it')
+
+
+def _guard_gh(tokens: List[str], profile: Profile, today: Optional[datetime.date] = None,
+              cwd: Optional[str] = None) -> Decision:
+    """G8 on the base branch of a pull request, G9 on its size, G3 on what is sent to GitHub."""
     base = _gh_pr_base(tokens)
     eol = _eol_decision(base, f'a pull request with base {base}', profile, (), today) if base \
         else None
     if eol is not None and eol.decision == BLOCK:
         return eol
     posting = _guard_gh_posting(tokens, profile)
-    if eol is None or posting.decision == BLOCK:
+    if posting.decision == BLOCK:
         return posting
-    if posting.decision == ASK:
-        return Decision(ASK, f'{eol.gate}, {posting.gate}', f'{eol.reason}; {posting.reason}')
-    return eol
+    large = _size_decision(tokens, profile, cwd)
+    if large is not None and large.decision == BLOCK:
+        return large
+    asks = [d for d in (eol, large, posting) if d is not None and d.decision == ASK]
+    if len(asks) > 1:
+        return Decision(ASK, ', '.join(d.gate for d in asks), '; '.join(d.reason for d in asks))
+    return asks[0] if asks else posting
 
 
 def _guard_gh_posting(tokens: List[str], profile: Profile) -> Decision:
@@ -587,7 +643,7 @@ def guard(command: str, profile: Profile, identities: AgentIdentities,
         elif prog == 'git':
             d = _guard_git(seg, profile, identities, cwd, today)
         elif prog == 'gh':
-            d = _guard_gh(seg, profile, today)
+            d = _guard_gh(seg, profile, today, cwd)
             if _opens_pull_request(seg):
                 d = _documentation_advice(d, profile, cwd)
         else:

@@ -61,7 +61,11 @@ Then verify:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-commit HEAD
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-size --head HEAD
 ```
+
+`check-size` says how large the branch is against its base.
+When it warns, or when gate G9 adds a note to a commit, tell the human the numbers before you go on, and propose a split with the `pr-split` skill.
 
 ## During review
 

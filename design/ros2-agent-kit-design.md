@@ -35,6 +35,10 @@ Most contributors who trip these rules are not acting in bad faith.
 Their agent simply does not know the rules, and general-purpose kits teach the opposite behavior.
 For example, a typical `/pr` command drafts the PR description, which the OSRF policy forbids.
 
+An agent also makes a large change cheap to write, and it stays as expensive to review as before.
+A pull request of thousands of lines takes more time than a maintainer can give it, and a redesign or an API change that nobody agreed to is rejected after the work is done.
+Section 8.9 describes what the kit does about both.
+
 ### 2.2 The problem with existing ROS 2 skill packs
 
 Several public packs exist, and they are useful for writing ROS 2 code.
@@ -131,7 +135,7 @@ They read its `--help` at run time instead of hardcoding flags, and improvements
 | --- | --- | --- |
 | Application developer | Create a package, node, launch file, tests | Scaffolds to ROS conventions, runs linters and tests |
 | Developer on any ROS 2 project | Learn a codebase, fix a broken build, review a change, look into an issue, open a pull request | Developer workflow skills that follow the active profile and stay read-only where the words belong to the human |
-| First-time contributor | Fix a bug in `rclcpp` | Preflight on the issue, style, sign-off, PR packet |
+| First-time contributor | Fix a bug in `rclcpp` | Preflight on the issue and the size of the change, style, sign-off, PR packet |
 | Regular contributor | Feature plus backport | Rolling-first flow, ABI checks, backport title format, a ready-to-run CI command to hand to a maintainer |
 | Maintainer | Triage, review, CI | Read-only assistance for triage; CI jobs on ci.ros2.org with detected packages and confirmation; the maintainer writes all replies |
 | Any contributor on another tool | Any of the above | Git hooks and the CI action still apply |
@@ -186,6 +190,7 @@ Helpers that need the GitHub API, such as package detection, live in `tools/` an
 | `check-claims` | Find verification claims in a message that have no matching evidence (G7) |
 | `lint-file` | Fast, advisory style check on edited files (G6) |
 | `check-target` | Say whether a branch belongs to a distribution that is past its end of life (G8) |
+| `check-size` | Measure the change of a branch against its base, by kind of file and by package, and say where it can be split (G9, section 8.9) |
 | `distributions` | List the distributions of `policy/distributions.json` as active or end of life |
 | `merged-branches` | List the local branches whose work is already in a base branch, from the local refs alone (G5, section 8.8) |
 | `guard` | Decide whether a shell command is allowed, blocked, or needs the human's confirmation under the active profile |
@@ -231,6 +236,7 @@ Profiles are JSON, not YAML, because the gate engine is standard-library Python 
       "backport_title": "[{Distro}] {original title}",
       "eol_target": "deny"
     },
+    "change_size": {"pull_request": "confirm", "advise_lines": 500, "limit_lines": 1000},
     "verification": {"build": "required", "tests": "required", "lint": "ament_lint_common"},
     "documentation": {
       "impact": "advise",
@@ -250,6 +256,7 @@ A submission creates or changes a pull request or an issue, a discussion is a co
 A profile written before this split, with the single `agent_may_post` flag, is read as `allow` or `deny` for both, and an unknown value is read as `deny`.
 `branching.eol_target` takes the same three values for a branch or a pull request that targets a distribution past its end of life, see G8 in section 7.2.
 A profile without that rule is read as `allow`, and an unknown value as `deny`.
+`change_size.pull_request` takes the same three values for a pull request that changes more than `limit_lines`, and reads a missing rule and an unknown value the same way; `advise_lines` is the size from which a split is suggested, see G9 in section 7.2 and section 8.9.
 `receipt.commit_trailer` is `recommended` or `off`, and it says whether the kit writes the receipt of section 6.7 on a commit.
 A profile without that rule and an unknown value are read as `off`, and no value requires a receipt.
 `documentation.impact` is `advise` for the G10 note of section 8.10, and a profile without the rule has no such gate.
@@ -330,6 +337,7 @@ A repository states its own commands in `.ros2-gate.json` at its root, which win
 A kind maps to the commands that provide it, and `null` or an empty list says that the kind does not apply.
 A recorded command that contains a declared command counts as that kind of evidence.
 The file is read only when git tracks it, so the declaration is reviewed with the repository and cannot be written on the side to pass the gate.
+The same file carries the size numbers of a repository in a `change_size` object, which is read from the base commit, see section 8.9.
 
 ### 6.5 Templates are read, not vendored
 
@@ -438,7 +446,7 @@ All three harnesses discover `skills/<name>/SKILL.md` at the package root.
 
 | Skill | What it does | Milestone |
 | --- | --- | --- |
-| `contribute-preflight` | Identify repository and profile, confirm the issue is still valid and the approach is agreed, branch from `rolling` | M1 |
+| `contribute-preflight` | Identify repository and profile, confirm the issue is still valid and the approach is agreed, size up the change and say when a discussion or a split comes first, branch from `rolling` | M1 |
 | `commit` | Meaningful commits, sign-off, `Assisted-by` trailer, the receipt of section 6.7, separate commit for file moves | M1 |
 | `pr-prepare` | Build the PR packet, see section 8.2 | M1 |
 | `docs-sync` | Find the pages a branch makes wrong or incomplete, in the repository and in `ros2/ros2_documentation`, tell the human, change them, verify with the documentation build, and prepare the documentation pull request, see section 8.10 | M5 |
@@ -495,6 +503,7 @@ Each application skill opens with the command that performs that check, and mark
 | `issue-review` | Read-only analysis of one issue: facts, supported distribution, duplicates and merged fixes, a reproduction recorded as evidence, the code involved, a verdict | M5 |
 | `build-fix` | Find the first real error of a failing `colcon build`, classify it by stage, apply the smallest fix, and rebuild the package and its dependents as evidence | M5 |
 | `create-pr` | Pull request for a repository outside the `osra-ros2` profile: branch and evidence checks, the repository's template in a local file, push and create after confirmation; hands over to `pr-prepare` under `osra-ros2` | M5 |
+| `pr-split` | Keep a change reviewable: the numbers of `ros2-gate check-size`, what has to be discussed before the code and where, a large change planned as a series of pull requests in package dependency order, and a branch that grew too large split without losing a line, see section 8.9 | M5 |
 | `pr-cleanup` | After the merge: the plan of `tools/pr_cleanup.py` for the branch, its worktree, the branch on the fork, the build output, the packet, and stale evidence, run after one confirmation, see section 8.8 | M5 |
 
 These are the everyday tasks that every developer asks an agent for, and a general kit answers them without the ROS 2 rules.
@@ -502,6 +511,7 @@ Each one holds only the ROS 2 part of the task and points to the code-rule and a
 They keep the authorship boundary of section 8.1: `code-review` and `issue-review` produce findings for the human and never post, and `create-pr` drafts a description only where the profile sets `pr_description` to `any`.
 They differ from their neighbors by scope: `maintainer-triage` gives a table across a backlog and a process checklist, `issue-report` files a new issue, `lint-and-test` says how to build and test, and `pr-prepare` serves the mainline.
 `pr-cleanup` closes the loop that `create-pr` and `pr-prepare` open, and it serves every profile, because nothing in it is posted.
+`pr-split` serves every profile too: it plans and cuts, and the pull requests themselves go through `pr-prepare` or `create-pr`.
 
 ### 7.2 Gates
 
@@ -515,6 +525,7 @@ They differ from their neighbors by scope: `maintainer-triage` gives a table acr
 | G6 | Source file edited | The ament linter for the file type when installed, else 100 columns, tabs, one sentence per line | Advise |
 | G7 | End of turn | Verification claims in the final message without matching evidence | Advise |
 | G8 | `git switch -c`, `git checkout -b`, `git worktree add -b`, or `git branch` creating a branch, and `gh pr create` or `gh pr edit` with a base | The start point or the base is the branch of a distribution whose `eol` date in `policy/distributions.json` has passed | Block under `osra-ros2`, confirm under `app` and `generic-dco` |
+| G9 | `gh pr create`, and `git commit` | The pull request changes more lines than `change_size.limit_lines`; the commit takes the branch over `advise_lines` or `limit_lines` | Confirm for the pull request, advise at the commit |
 | G10 | `PR_BODY.md` written, `git push`, and `gh pr create` | The branch changes what users see, and the ledger holds no documentation search for the current tree, see section 8.10 | Advise |
 
 G2 skips the range check when no base branch can be determined and allows `--dry-run` and branch deletions.
@@ -540,6 +551,14 @@ Checking out or comparing an end-of-life branch stays allowed, because reading i
 The decision depends on the date alone, so a distribution leaves the active set on the day after its `eol` date without a change to the kit.
 `check-target` answers the same question on demand, for a skill that learns the target from the prompt before any git command runs.
 Under `app` and `generic-dco` the gate asks for confirmation instead of blocking, with the fallback of G3 where no prompt can be shown, because a team may still maintain such a branch in its own repository.
+
+G9 keeps a pull request reviewable, see section 8.9 for what is counted and why.
+At `gh pr create` it measures the commits of the branch against the base the command names, or the base of the profile, and asks for confirmation over the limit, with the fallback of G3 where no prompt can be shown.
+When G3 or G8 ask as well, one prompt carries all the reasons.
+It never blocks under the shipped profiles, because a large pull request is sometimes right and upstream sets no number; a profile can set `deny`.
+At `git commit` it compares the branch before and after the commit, and adds a note when the commit is the one that crosses a number.
+The note is context for the agent on a command that is allowed, so it changes no permission decision, and it needs no stored state, because the crossing is computed from the commits and the index.
+Uncommitted work is not part of a pull request and is not counted at `gh pr create`.
 
 G3 asks for confirmation through the harness's own permission prompt, so the human sees the exact command and the reason before it runs.
 By confirming, the human states that they wrote the description, understand every change, and verified it.
@@ -581,6 +600,8 @@ Both are Markdown files with `name`, `description`, and `tools` front matter, li
 | Submitting a pull request or an issue | Run the command after the human confirms it | Submit without confirmation |
 | Replies on GitHub, Discourse, Zulip | Help the human understand the comment | Draft or post the reply, even with confirmation |
 | Review findings and issue analysis | Report them to the human with file, line, and evidence | Post them as a review or a comment, or write the comment text |
+| A larger change, or a change to an API | Say that it needs an agreement first, name where, and give the human the facts and the open questions | Implement first and ask afterwards, or write the issue, the Discourse post, or the design document |
+| A change that grows large | Measure it, tell the human the numbers, propose a series, and cut the branch once the human agrees | Open a pull request over the limit without the human's confirmation, or drop tests or hide lines to get under it |
 | CI jobs on ci.ros2.org | Detect packages, compose the command with the badge comment, run it after one confirmation that covers both | Launch without confirmation, post the badge comment without it, or add words of its own to the comment |
 | Documentation that a code change makes wrong | Find the pages, tell the human, change them, and prepare the pull request to the documentation repository | Write the description of that pull request, open it without confirmation, or say that the documentation needs no change without a search on the current tree |
 | Cleanup after a merge | Run the commands `pr_cleanup.py` printed, after one confirmation | Remove a branch the plan keeps, add or change a command, or delete the branch on the fork without the human choosing that step |
@@ -596,7 +617,7 @@ It contains:
 3. The "Did you use Generative AI?" field filled in with tool, model, and which parts were generated.
 4. A "Verification performed" block taken from the evidence ledger.
 5. Empty Description and user-facing-change sections, each with questions that prompt the human.
-6. A checklist: target branch is `rolling`, one feature per PR, documentation updated, "Allow edits by maintainers" selected.
+6. A checklist: target branch is `rolling`, one feature per PR, small enough to review, documentation updated, "Allow edits by maintainers" selected.
 
 When the branch changes what users see, the verification block also names the pull request to the documentation repository, or quotes the ledger entry of the documentation search when no page had to change, see section 8.10.
 
@@ -643,6 +664,7 @@ Below the disclosure the kit adds its receipt, `Checked-by: ros2-gate:{version} 
 ### 8.5 Mainline process rules encoded in skills
 
 - Discuss on the issue before implementing, and do not open PRs for stale issues.
+- Discuss a larger change or a change to an API on ROS Discourse before starting, see section 8.9.
 - Branch from and target `rolling`; backport only after the change is merged there.
 - Title a backport `[Distro] <original PR name>` and link the source PR.
 - One feature per PR; small patches; no incidental changes.
@@ -815,6 +837,75 @@ Alternatives that were considered:
 | A hook after every shell command to catch a fetch or a merge | It doubles the hook cost of every command for a rare event; the skills that end at a merge point to `pr-cleanup` instead |
 | A local record of the pull requests opened from the clone | GitHub finds the pull request by its head branch, so there is no state to keep and none to go stale |
 
+### 8.9 Size of a change, and discussion before it
+
+The guardrails of the earlier sections make it easy to open a correct pull request.
+They did not look at how much is in it.
+An agent writes two thousand lines in an afternoon, and a maintainer who has an hour cannot review them, so the pull request waits or is closed, and the same is true for a redesign or an API change that arrives as finished code.
+Upstream says both things in prose: "Keep patches small and avoid unnecessary or incidental changes" in Making a pull request, and "For larger changes, or changes to APIs, discuss your proposal on Open Robotics Discourse before you start" in the contribution guide, which also warns that a feature sent without discussion risks being rejected.
+The developer guide requires a design document for a new feature.
+
+Following P3, the part that can be counted is a gate, and the part that needs judgment is a skill.
+
+**Measuring.**
+`ros2_gate.size` reads `git diff --numstat` between the merge base with the base branch and one of three targets: the working tree with its untracked files, the staged changes, or a commit.
+It counts added and removed lines of every file a reviewer has to read.
+Tests and documentation count like code, and the output names the kinds, so a change that is mostly tests is visible as that.
+Not counted are files that only moved, binaries, lock files, vendored directories, and files that `.gitattributes` marks `linguist-generated` or `linguist-vendored`, the attributes GitHub itself uses to collapse a file in a diff.
+Renames are followed, so a file move in its own commit costs nothing, as section 8.5 asks.
+Each file is mapped to its colcon package, and the packages are ordered by the dependencies in their `package.xml` files, because that is the order in which a series of pull requests can be merged.
+Public headers under `include/` and `.msg`, `.srv`, `.action`, and `.idl` files are named separately with the lines removed from them, and so is a `package.xml` that the base does not have.
+
+**Numbers.**
+A profile gives `advise_lines`, from which a split is suggested, and `limit_lines`, over which a pull request needs confirmation; the shipped profiles say 500 and 1000.
+Upstream gives no number, so these are the kit's defaults and are named as such.
+They were checked against the core: `check-size` on the last 300 changes merged into each of `rclcpp`, `rcl`, `rclpy`, and `ros2cli` on 2026-12-20 gave a median of 24 to 52 lines, 59 of the 1200 changes over 500 lines, and 16 over 1000.
+The numbers therefore leave ordinary work alone and speak about one change in twenty.
+A repository replaces them in its tracked `.ros2-gate.json`:
+
+```json
+{"change_size": {"advise_lines": 800, "limit_lines": 2000}}
+```
+
+`null` switches a number off.
+The file is read from the merge base and not from the working tree, so a branch cannot raise its own limit, and the mode stays the profile's.
+
+**Acting, in the order of a contribution.**
+
+| Moment | Mechanism | Effect |
+| --- | --- | --- |
+| Before any code | `contribute-preflight` and `pr-split` | The agent estimates packages, API, and lines from the request; it names where a larger change or an API change is agreed first, plans a large change as a series, and stops until the human has decided |
+| `git commit` | G9 note | The commit that takes the branch over a number tells the agent to stop and propose a split to the human, once per number |
+| `gh pr create` | G9 | Over the limit the human confirms, with the numbers, the split by package, and the API files in the reason |
+| The pull request | `ci/action.yml` | A warning annotation, for contributors on any tool |
+| On demand | `ros2-gate check-size` | The numbers and the split, for a skill or a person |
+
+The earlier a large change is noticed, the less work a split costs, which is why the note at the commit exists next to the confirmation at the end.
+The note is sent where the harness documents context from a tool hook, Claude Code and Codex; Gemini CLI gets the confirmation and the skills.
+
+**Splitting.**
+The gate proposes only what it can derive: file moves first, then one pull request per package in build order, or one step per pull request inside a single package.
+The `pr-split` skill holds the rest: the order of a series, that every part builds and passes its tests alone, that only the last part closes the issue, and how to cut a branch that already grew by keeping it whole and comparing the last part with it, where an empty diff proves that nothing was lost.
+
+**Discussion first.**
+Whether a change needs an agreement before it is written has to be decided before any code exists, so no hook can see it.
+The skills give the agent the upstream rule as a table of what is discussed where, and tell it to say so and stop.
+The agent does not write the issue, the Discourse post, or the design document under `osra-ros2`, following P4; it prepares the facts and the open questions.
+What a gate can add afterwards, it adds: the API files and the new packages in the output of `check-size` and in the reason of G9.
+
+Alternatives that were considered:
+
+| Alternative | Why not |
+| --- | --- |
+| Block a pull request over the limit | Upstream sets no number, and generated code or one mechanical change is rightly large; the human decides, with the facts in front of them |
+| A skill instruction only | It can be skipped, and the size is a count, which P3 makes a gate |
+| Count only code, not tests | A reviewer reads the tests, and a rule that ignores them rewards leaving the review of them out; the kinds are shown instead |
+| A list of generated files in the kit | Repositories already mark them for GitHub with `linguist-generated`; one mechanism is enough |
+| Measure at `git push` | A push to a fork is a backup, not a request for review, and a prompt on every push of an agreed large branch trains people to confirm without reading |
+| A note at every edit or at the end of every turn | It repeats until it is ignored; the commit that crosses a number happens once and needs no stored state |
+| Let the pull request raise its own limit in `.ros2-gate.json` | The limit would then be whatever the branch says; reading it from the base makes it the maintainers' decision |
+| A gate that requires a linked discussion for an API change | Whether a header change needs a discussion is a judgment, and where it took place is not visible offline; the gate names the files and the human answers |
+
 ### 8.10 Documentation in step with the code
 
 A change to the code that users can see is finished when the pages that describe it are right again.
@@ -895,6 +986,7 @@ Alternatives that were considered:
 | Tool hook event | `PreToolUse`, matcher `Bash` | `PreToolUse`, matcher `Bash` | `BeforeTool`, matcher `run_shell_command` |
 | Block signal | Exit code 2 with the reason on stderr, or JSON decision | Exit code 2 or JSON decision | Exit code 2 or JSON decision |
 | Confirmation prompt from a hook | `permissionDecision: "ask"` shows the permission prompt with the reason; not documented for bypass-permissions mode | `ask` is in the schema but unsupported, and the command runs | `decision: "ask"` exists in the source but not in the documentation |
+| Context from a tool hook on an allowed command | `additionalContext` of `PreToolUse`, delivered with the tool result | `additionalContext` of `PreToolUse` | Not documented for `BeforeTool`; only `AfterTool` adds context |
 | Hook caveats | None known | User must review and trust; re-review when a script changes; plugins with hooks are excluded from the public directory | Enablement setting to be checked; the product was renamed Antigravity CLI in June 2026 |
 | Plugin root variable | `CLAUDE_PLUGIN_ROOT` | `PLUGIN_ROOT`, plus `CLAUDE_PLUGIN_ROOT` for compatibility | `${extensionPath}` in `hooks.json` |
 | Subagents | `agents/*.md` | To be checked | `agents/*.md`, preview |
@@ -1077,6 +1169,8 @@ The project is kept ready for donation from the first commit:
 | Package detection, live | One smoke test against a known multi-package PR with an expected package set | Every release |
 | ABI status | Unit tests with recorded API fixtures: every state, both policies, the comment fallback, a comment by another user, a diff job without a verdict, hostile text in a verdict file, waiting and its timeout | Every PR |
 | Merged branches | Unit tests with temporary repositories: merge commit, squash, rebase, a squash of other content, a new branch without commits, a gone remote branch, long-lived names, a backport branch, worktrees, the time budget | Every PR |
+| Change size | Unit tests with temporary repositories: the three targets, kinds, packages in dependency order, moves, generated, vendored, and binary files, the numbers of a profile and of a repository, a declaration on the branch itself, every mode at `gh pr create`, the base and the head of the command, the commit that crosses a number and the one after it, both adapters | Every PR |
+| Change size, live | `ros2-gate check-size` on real checkouts of core repositories, over a range of merged commits | Every release |
 | Cleanup plan | Unit tests with temporary repositories and recorded API shapes, running the printed local commands: every decision of section 8.8, a fork's parent, answers for other branches, a failing API, worktrees, colcon output inside and above the repository, the packet, the ledger, waiting and its timeout | Every PR |
 | Documentation impact | Unit tests with temporary repositories: every kind of user-facing change, a rename, a comment-only change, a backport, the pages of a fixture documentation repository with its history, its release notes, and unfinished work in the checkout, the checkout lookup, the ledger entry, and the note through the guard and both adapters | Every PR |
 | Documentation impact, live | `docs-impact --no-record` on real checkouts of core repositories against a checkout of `ros2_documentation`, read for false hits | Every release |
@@ -1101,6 +1195,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 - The kit stores no credentials; tokens and ci.ros2.org access are ambient, the README lists the minimum token scopes, and skills must not echo or persist a token.
 - Releases are tagged and signed, and Codex users re-review hooks on each update by design.
 - The evidence ledger stays local and is never uploaded.
+- The size check reads line counts, paths, and `package.xml` files; a path is data in a message and never part of a command, and the numbers of a repository come from the base commit, so a branch cannot raise its own limit.
 - The receipt on a commit is a statement by the contributor and not a signature: the kit holds no key, no profile can require a receipt, and the run of the gate in the CI of the target repository is the proof.
 - The verification plan reads repository files as data: a package name must match a fixed pattern before it reaches a command line, every printed command is shell-quoted, and commands found in workflow files are shown as hints and never run or proposed for running.
 - The environment inspection asks a container engine only when its endpoint is local, and runs one fixed, read-only probe in a container that already has the repository mounted.
@@ -1116,7 +1211,7 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | M2 | Code-rule skills, evidence ledger with G2, review and backport skills, evaluation harness | Lint and test evidence enforced before push |
 | M3 | Application development skills, distribution matrix in CI | A new package built and tested on every active distribution |
 | M4 | Maintainer skills: `maintainer-triage`, `ci-status`, `buildfarm-triage`, `rosdistro-release`, `contribution-report`; review whether to open the project to other owners | Decision recorded in this document |
-| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-cleanup`, and `docs-sync` with `docs-impact` and G10 | A trigger evaluation for each skill |
+| M5 | Developer workflow skills: `code-review`, `code-tour`, `issue-review`, `build-fix`, `create-pr`, `pr-split`, `pr-cleanup`, and `docs-sync` with `docs-impact` and G10 | A trigger evaluation for each skill |
 | Later | Propose donation to the ROS 2 mainline | Accepted by the PMC |
 
 ## 15. Risks
@@ -1130,6 +1225,8 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | Scope creep into ecosystem stacks | Out of scope for the core; satellite packs deferred |
 | Gemini CLI was renamed Antigravity CLI in June 2026 and its extension format may move | Gemini packaging is generated from canonical sources, so only the generator changes; verified at M1 |
 | Single maintainer | Small core, source watch job, removal of skills that fall behind |
+| A size limit is met by dropping tests or by cutting a change into parts that do not build | G9 asks and never blocks, tests count like code so leaving them out shows, and the skill requires every part to build and pass its tests alone |
+| The size numbers do not fit a repository | They are defaults of the profile; the repository states its own in a tracked `.ros2-gate.json`, and marks generated files in `.gitattributes` |
 | `ros-ci-for-pr` lags a new distribution | Surface the upstream error with update guidance; do not install from forks |
 | A CI run is launched by mistake and consumes the shared build farm | Confirmation on every run; badges opt-in; no cross-session approval |
 
@@ -1181,6 +1278,10 @@ Skill evaluations cost model usage, so they run per release, not per PR.
 | 2026-12-11 | The environment inspection is part of the gate engine, not of `tools/`, because it talks to a local container engine through its socket and makes no network call; an engine whose endpoint is on another host is not asked. |
 | 2026-12-11 | A repository names its own verification commands in a tracked `.ros2-gate.json`. An untracked file is ignored, so the declaration is the repository's and the human's decision. Commands found in CI workflow files are shown as hints and never adopted, because a workflow may also deploy. |
 | 2026-12-11 | A documentation tree wins over a `package.xml` inside its sources, found when `ros2_documentation` was first read as a colcon repository because its tutorials ship example packages. |
+| 2026-12-20 | The size of a change is a gate, G9, because it can be counted: `ros2-gate check-size` measures the branch against its base, a commit that crosses a number gets a note, and a pull request over the limit needs the human's confirmation. It asks and never blocks under the shipped profiles, because upstream says "keep patches small" without a number and a large pull request is sometimes right. |
+| 2026-12-20 | The default numbers are 500 lines for the suggestion and 1000 for the confirmation, in every profile. They are the kit's reading, not an upstream rule: of the last 300 changes merged into each of `rclcpp`, `rcl`, `rclpy`, and `ros2cli`, 59 of 1200 are over 500 lines and 16 over 1000, and other projects draw the line at the same places. A repository replaces them in a tracked `.ros2-gate.json`, read from the base commit. |
+| 2026-12-20 | Tests and documentation count like code, because a reviewer reads them, and the output shows the kinds so that a large test suite is visible as one. Generated, vendored, and binary files and pure moves do not count; a repository marks generated files with the `linguist-generated` attribute that GitHub already uses, so the kit adds no list of its own. |
+| 2026-12-20 | Whether a change needs a discussion before it is written is decided by the agent with a skill, not by a gate, because it has to be decided before any code exists. The gate adds what it can see afterwards: the public headers and interface files that change, and a new package. The agent says that a discussion is needed and prepares the facts; the post is the human's. |
 | 2026-12-20 | The kit does not sign commits. Everything that could sign runs on the contributor's machine, so a signature made there proves nothing to a maintainer. A commit made through the kit carries a receipt instead, the trailer `Checked-by: ros2-gate:{version} [{profile}]`, which is a statement under the human's sign-off. `check-commit` and `check-range` hold the commit to it, and their run in the CI of the target repository is the proof. |
 | 2026-12-20 | No profile can require a receipt, because a required trailer locks out the contributors who do not use the kit and stops nobody who types it. `osra-ros2` and `generic-dco` recommend it, and `app` turns it off. A receipt that names another profile than the check is a warning, because it shows a session that enforced other rules, such as a fork without the `upstream` remote. |
 | 2026-12-20 | The CI action writes its report into the job summary, where a maintainer reads it on the pull request. This repository's own CI calls the action with `generic-dco`, the profile a session here detects, instead of forcing `osra-ros2`, so that a receipt and the check name the same profile; the two profiles have the same rules for a commit. |
@@ -1199,6 +1300,7 @@ Whether a hook's `ask` decision still prompts in Claude Code's bypass-permission
 The G10 note at a push uses the `additionalContext` output of `PreToolUse` without a permission decision, which Claude Code and Codex document as a field; that it reaches the model and leaves the permission flow unchanged awaits a live session in each, and the note at the packet and in the G3 reason does not depend on it.
 The ownership review of M4 is recorded in section 16.1 when the owner decides.
 How the installed `ros-ci-for-pr` authenticates to Jenkins, and whether that works inside an agent session, is confirmed in M1 before `ci-trigger` ships.
+The G9 note at a commit uses the `additionalContext` output of `PreToolUse` without a permission decision, which Claude Code and Codex document; that it leaves the permission prompt of a commit unchanged awaits a live session in each.
 
 ## 17. Sources
 
@@ -1209,6 +1311,9 @@ How the installed `ros-ci-for-pr` authenticates to Jenkins, and whether that wor
 - Making a pull request: <https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Making-a-PR.html>
 - Code style and language versions: <https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing/Contributing-to-code/Code-Style-Language-Versions.rst>
 - Reporting an issue: <https://github.com/ros2/ros2_documentation/blob/rolling/source/The-ROS2-Project/Contributing/Reporting-an-issue.rst>
+- Contributing to ROS 2, which asks to discuss larger changes and changes to APIs before starting: <https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing.html>
+- Small changes in Google's engineering practices, "100 lines is usually a reasonable size for a CL, and 1000 lines is usually too large": <https://google.github.io/eng-practices/review/developer/small-cls.html>
+- The size labels of Kubernetes pull requests, `size/XL` from 500 changed lines and `size/XXL` from 1000, without generated files: <https://github.com/kubernetes-sigs/prow/blob/main/pkg/plugins/size/size.go>
 - Organization PR and issue templates: <https://github.com/ros2/.github>
 - `ros-tooling/ros-github-scripts`, home of `ros-ci-for-pr`: <https://github.com/ros-tooling/ros-github-scripts>
 - ROS 2 CI server: <https://ci.ros2.org>

@@ -27,9 +27,10 @@ Events handled:
   SessionStart          -> G5, print the active profile in one line, say so when
                            ROS_DISTRO is past its end of life, and name the local branches
                            that are left over from merged work
-  PreToolUse  (Bash)    -> G1, G2, G3 and G8, guard the command; G10 adds a note to git push
-                           and gh pr create when the branch changes what users see and no
-                           documentation search is recorded
+  PreToolUse  (Bash)    -> G1, G2, G3, G8 and G9, guard the command; G9 also adds a note
+                           to the commit that takes the branch over a size of the profile;
+                           G10 adds a note to git push and gh pr create when the branch
+                           changes what users see and no documentation search is recorded
   PostToolUse (Write|Edit) -> G4, check PR_BODY.md / ISSUE_BODY.md after they are written;
                               G6, advisory style check on edited source files;
                               G10, the same note when PR_BODY.md is written

@@ -35,10 +35,13 @@ gh repo view --json nameWithOwner,defaultBranchRef,isFork,parent
 git fetch origin && git log --oneline origin/<base>..HEAD
 git diff --stat origin/<base>...HEAD
 python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-range --base origin/<base>
+python3 "${CLAUDE_PLUGIN_ROOT:-.}/gate/ros2-gate" check-size --base origin/<base> --head HEAD
 ```
 
 - The base is the repository's default branch unless the project says otherwise; for a fork it is the parent's branch.
 - One topic per pull request; split unrelated commits into their own branch first.
+- A pull request a reviewer can read in one sitting: when `check-size` warns, tell the human the numbers and the split it suggests, and use `pr-split` when they want it.
+  Over the limit of the profile, 1000 lines unless the repository says otherwise, gate G9 asks the human to confirm `gh pr create`.
 - Commits follow the `commit` skill: the human's identity, a sign-off where the profile requires it, and an `Assisted-by` trailer when you helped.
 - Read the whole diff once more; `code-review` gives it a correctness pass.
 
