@@ -8,6 +8,7 @@ The design lives in `design/ros2-agent-kit-design.md` and is the source of truth
 - Commits are authored and signed off by the human contributor (`git commit -s`).
   Never commit under an agent identity, and never add a `Signed-off-by` line for an agent.
 - Add `Assisted-by: {agent}:{model}` as a commit trailer when you helped with a commit.
+  Below it, add the line that `python3 gate/ros2-gate receipt` prints, unchanged.
 - Open or change a pull request or an issue on GitHub only after the human confirms the exact command.
   The human writes the description, so prepare the text in a local file for them first.
 - Never post comments or reviews on GitHub; replies are the human's to write and post.

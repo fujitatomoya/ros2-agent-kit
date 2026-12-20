@@ -31,7 +31,7 @@ from typing import List, Optional
 
 from . import (__version__, body, claims as claims_mod, commit, distros, docs,
                doctor as doctor_mod, environment, evidence, gitinfo, guard, lint,
-               merged as merged_mod, profile as profile_mod, verification)
+               merged as merged_mod, profile as profile_mod, receipt, verification)
 from .findings import Report
 
 PASS, FAIL, USAGE, CONFIRM = 0, 1, 2, 3
@@ -96,6 +96,24 @@ def cmd_check_commit(args, prof, cwd, identities) -> int:
 def cmd_check_range(args, prof, cwd, identities) -> int:
     report = commit.check_range(prof, identities, base=args.base, head=args.head, cwd=cwd)
     return _emit(report, args.json)
+
+
+def cmd_receipt(args, prof) -> int:
+    """The trailer the ``commit`` skill adds, or nothing where the profile asks for none."""
+    mode = receipt.mode(prof)
+    trailer = receipt.line(prof) if mode != 'off' else None
+    if trailer and not receipt.find(commit.parse_trailers('subject\n\n' + trailer))[0]:
+        print(f'receipt: profile id "{prof.id}" does not fit into a receipt', file=sys.stderr)
+        return USAGE
+    if args.json:
+        print(json.dumps({'profile': prof.id, 'version': __version__, 'mode': mode,
+                          'trailer': trailer}))
+    elif trailer:
+        print(trailer)
+    else:
+        print(f'ros2-gate: profile {prof.id} asks for no receipt on the commit',
+              file=sys.stderr)
+    return PASS
 
 
 def _read(path: str) -> str:
@@ -531,6 +549,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument('--base', help='base ref (default: merge base with the target branch)')
     sp.add_argument('--head', default='HEAD')
 
+    sub.add_parser('receipt', help='print the Checked-by trailer for a commit made in this '
+                                   'session, or nothing where the profile asks for none')
+
     sp = sub.add_parser('check-pr-body', help='validate a PR body file against the template (G4)')
     sp.add_argument('file')
     sp.add_argument('--template', help='template file (default: discovered)')
@@ -619,6 +640,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return cmd_check_commit(args, prof, cwd, identities)
         if args.cmd == 'check-range':
             return cmd_check_range(args, prof, cwd, identities)
+        if args.cmd == 'receipt':
+            return cmd_receipt(args, prof)
         if args.cmd == 'check-pr-body':
             return cmd_check_pr_body(args, prof, cwd)
         if args.cmd == 'check-issue-body':

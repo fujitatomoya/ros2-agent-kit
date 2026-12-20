@@ -23,6 +23,9 @@
       "commit_trailer": "recommended",
       "trailer_format": "Assisted-by: {agent}:{model} [{tools}]"
     },
+    "receipt": {
+      "commit_trailer": "recommended"
+    },
     "authorship": {
       "pr_description": "human",
       "issue_body": "human",

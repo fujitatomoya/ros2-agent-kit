@@ -38,10 +38,11 @@ jobs:
           PY
       - name: dogfood ros2-gate on the PR commits
         if: github.event_name == 'pull_request'
-        run: |
-          python3 gate/ros2-gate --profile osra-ros2 check-range \
-            --base "${{ github.event.pull_request.base.sha }}" \
-            --head "${{ github.event.pull_request.head.sha }}"
+        # The tier C action itself, with the profile that a session in this repository
+        # detects, so that the receipt on a commit and this check name the same profile.
+        uses: ./ci
+        with:
+          profile: generic-dco
       - name: license headers
         run: |
           missing=0
